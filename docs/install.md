@@ -6,7 +6,7 @@ Stremio Origin is not on the App Store. You install the `.ipa` file with a sidel
 
 ## Steps
 1. **Install Sideloadly** (or AltStore or SideStore) on the computer.
-2. **Download** `stremio-origin-ios-1.2.0.ipa` from Releases.
+2. **Download** `stremio-origin-ios-1.2.1.ipa` from Releases.
 3. **Connect the iPhone**, drag the `.ipa` into Sideloadly, sign in with your Apple ID and press Start.
 4. **Turn on Developer Mode** if asked: Settings > Privacy & Security > Developer Mode (iOS 16 and later), then restart.
 5. **Trust the app:** Settings > General > VPN & Device Management > your Apple ID > Trust.

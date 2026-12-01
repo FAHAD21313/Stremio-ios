@@ -110,6 +110,7 @@ void  ph_bar_trail(const char *icon, HitFn act, float k); /* a tablet: the page'
 void  ph_empty(float cy, const char *icon, const char *title, const char *sub); /* a tablet: an empty page's sign, name and words in the middle */
 uint32_t ph_mark_colour(int m);  /* a Taste mark's colour (Love red, Like green, Not for me orange) */
 void  ph_mark_toast(int was, int now); /* "Loved" / "Liked" / "Not for me", or "<mark> removed", with its sign */
+int   phone_keyboard_on(void);      /* a field is being typed in (SDL's text input or the system's own field) */
 void  sheet_cover(float a);
 int   ph_over_bar(float y);         /* over the bar or its choices (a hold there is theirs) */
 void  ph_row_name(const char *title, float y, int fpx, float top); /* a Home row's name (held: Arrange rows at that row) */        /* a sheet with no card: the page dimmed and shut off under it */

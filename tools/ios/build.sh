@@ -63,6 +63,7 @@ grep -q "SDL_GetPerformanceCounter(); if (pc0) dt" "$ROOT/src/main.c" || { echo 
 GITREV=$(git -C "$ROOT" rev-parse --short=10 HEAD 2>/dev/null || echo unknown)$(git -C "$ROOT" diff --quiet HEAD -- src 2>/dev/null || echo "+$(git -C "$ROOT" diff HEAD -- src | shasum | cut -c1-6)")
 VER="$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "$ROOT/ios/appinfo.json" | head -1)"
 DEFS="-DSB_GITREV=\"$GITREV\" -DSB_PHONE=1 -DSB_IOS=1 -DSB_APP_ID=\"app.stremioorigin.ios\" -DSB_VERSION=\"$VER\" -DSB_REPO=\"ios\" -DSB_PKG_PREFIX=\"stremio-origin-ios-\" -DSB_PKG_SUFFIX=\".ipa\""
+[ "${SB_RELEASE:-0}" = 1 ] && DEFS="$DEFS -DSB_RELEASE=1"   # (a release: no development launch switches such as devPlay)
 INC="-I$B $CHKINC -I$ROOT/src/phone/ios/include -I$D/include -I$ROOT/src -I$TP/freetype/include -I$TP/harfbuzz/src -I$TP/fribidi/lib -I$TP/config/fribidi -I$TP/cjson -I$TP/stb -I$TP/qrcodegen -I$TP/webp -I$TP/crypto -I$TP/libass"
 CFLAGS="$OPT -std=c11 -D_GNU_SOURCE -D_DARWIN_C_SOURCE $DEFS -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -include $ROOT/src/phone/ios/dlshim.h $INC"
 
@@ -139,6 +140,8 @@ for f in "$TP"/crypto/*.c; do o="$B/tp/crypto_$(basename "${f%.c}").o"; [ -f "$o
 SCREENS=$(ls "$ROOT"/src/screens/*.c | grep -v -E '/(board|detail|cwmenu|lib|search|settings|login|livehub|whos|crashcard|pstudio|tasteoffer)\.c$')   # the phone has its own in their places
 CORE=$(ls "$ROOT"/src/core/*.c | grep -v -E '/(castlink)\.c$')   # (the TV's cast receiver: a phone is never one)
 PLATSRC=$(ls "$ROOT"/src/phone/ios/*.c "$ROOT"/src/phone/ios/*.m 2>/dev/null || true)
+# the flags each file is built with (version, release, the defines): changed since the last build, every object again (dates alone kept 1.2.0 in a 1.2.1 build)
+DEFS_NOW="$(printf '%s' "$CFLAGS" | sed 's/-DSB_GITREV=[^ ]* //' | shasum | cut -c1-40)"; [ "$(cat "$B/obj/.defs" 2>/dev/null)" = "$DEFS_NOW" ] || { rm -f "$B"/obj/*.o; mkdir -p "$B/obj"; echo "$DEFS_NOW" > "$B/obj/.defs"; echo "== build flags changed: every object built again"; }
 for f in $CORE "$ROOT"/src/ui/*.c $SCREENS "$ROOT"/src/main.c "$ROOT"/src/phone/*.c $PLATSRC; do
   o="$B/obj/$(echo "${f#$ROOT/src/}" | tr / _).o"
   if [ ! -f "$o" ] || [ "$f" -nt "$o" ] || [ "$f" = "$ROOT/src/core/applog.c" ] || [ -n "$(find "$ROOT/src" \( -name '*.h' -o -name '*.inc' \) -newer "$o" | head -1)" ] || [ "$B/sbkeys.h" -nt "$o" ] || [ "$B/sbxk.h" -nt "$o" ]; then
