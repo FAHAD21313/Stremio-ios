@@ -303,7 +303,7 @@ int plat_map_key(const SDL_KeyboardEvent *e) { switch (e->keysym.sym) { case SDL
 int plat_text_input(void) { return 1; }
 static void machine(char *out, size_t cap) { size_t n = cap; out[0] = 0; if (sysctlbyname("hw.machine", out, &n, NULL, 0)) out[0] = 0; }
 const char *plat_device_name(void) { static char n[160]; if (!n[0]) { @autoreleasepool { char m[64]; machine(m, sizeof m);
-      (void)m; snprintf(n, sizeof n, "%s %s %s", UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPadOS" : "iOS", UIDevice.currentDevice.systemVersion.UTF8String, UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone"); } } return n; } /* (the system and the kind of device; never the model: the logs name no device, as on Android) */
+      snprintf(n, sizeof n, "%s %s %s%s%s", UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPadOS" : "iOS", UIDevice.currentDevice.systemVersion.UTF8String, UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone", m[0] ? " " : "", m); } } return n; } /* (the system, the kind of device and its model code, "iPad7,11": the owner wants models in the reports, 2026-12-02, as on Android; never anything of its owner's) */
 int plat_mem_total_mb(void) { if (getenv("SB_MEMMB")) return atoi(getenv("SB_MEMMB")); return (int)(NSProcessInfo.processInfo.physicalMemory >> 20); }
 /* what iOS will still give this app before it ends it (iOS 13 on); before that, the pages free or easily freed */
 extern size_t os_proc_available_memory(void) __attribute__((weak_import));

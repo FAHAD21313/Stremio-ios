@@ -30,8 +30,21 @@ static int blit_ready(void) {
   return 1;
 }
 /* the scene, sized as the drawable: made at the first frame and again after a turn or a resize */
+/* the older graphics chips (A7 to A10, iPhone 5s to 7, iPads to the 7th): an iPad with an A10 ("Apple A10 GPU", iPadOS 16.1.1)
+   reported the GPU's own address faults in its first frames drawn offscreen, then iOS's OpenGL stopped the app (1.2.1's
+   crash d9bed65a, on the sign-in page's glass). There the frame is drawn to the screen and the glass copies it, as
+   before the offscreen frame (SB_SCENE=1 tries the offscreen frame anyway, SB_NOSCENE=1 leaves it off everywhere) */
+/* and every iPad: an A12X iPad on iPadOS 26.6.2 faulted the same way three times (1.2.1 crashes 1b076646, df6b7962,
+   5990551d), its first frame (drawn to the screen, the glass copied) clean, the faults 40-80 ms after the offscreen frame
+   began; the A10 iPad's the same. No iPhone has reported it (the owner's runs it every day) */
+static int old_gpu(void) { const char *r = (const char *)glGetString(GL_RENDERER); if (!r || getenv("SB_SCENE")) return 0;
+  { extern const char *ios_form(void); if (!strcmp(ios_form(), "tablet")) return 1; }
+  static const char *const OLD[] = { "A7 GPU", "A8 GPU", "A8X GPU", "A9 GPU", "A9X GPU", "A10 GPU", "A10X GPU", "PowerVR" };
+  for (unsigned i = 0; i < sizeof OLD / sizeof OLD[0]; i++) if (strstr(r, OLD[i])) return 1; return 0; }
 static void scene_fit(SDL_Window *w) {
   int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); if (dw <= 0 || dh <= 0) return;
+  if (!sceneOn && old_gpu()) { if (sdlFbo < 0) { GLint f = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &f); sdlFbo = (int)f; } off = 1; gfx_set_screen_fbo((GLuint)sdlFbo);
+    fprintf(stderr, "[ios] an iPad or an older graphics chip (%s): frames drawn to the screen, the glass copied from it\n", (const char *)glGetString(GL_RENDERER)); return; }
   if (sceneOn && scene.w == dw && scene.h == dh) return;
   if (sdlFbo < 0) { GLint f = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &f); sdlFbo = (int)f; } /* (SDL's own, bound while the first frame is shown) */
   if (sceneOn) gfx_target_free(&scene); sceneOn = gfx_target_create(&scene, dw, dh) && blit_ready();

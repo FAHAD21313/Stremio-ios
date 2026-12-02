@@ -141,7 +141,8 @@ SCREENS=$(ls "$ROOT"/src/screens/*.c | grep -v -E '/(board|detail|cwmenu|lib|sea
 CORE=$(ls "$ROOT"/src/core/*.c | grep -v -E '/(castlink)\.c$')   # (the TV's cast receiver: a phone is never one)
 PLATSRC=$(ls "$ROOT"/src/phone/ios/*.c "$ROOT"/src/phone/ios/*.m 2>/dev/null || true)
 # the flags each file is built with (version, release, the defines): changed since the last build, every object again (dates alone kept 1.2.0 in a 1.2.1 build)
-DEFS_NOW="$(printf '%s' "$CFLAGS" | sed 's/-DSB_GITREV=[^ ]* //' | shasum | cut -c1-40)"; [ "$(cat "$B/obj/.defs" 2>/dev/null)" = "$DEFS_NOW" ] || { rm -f "$B"/obj/*.o; mkdir -p "$B/obj"; echo "$DEFS_NOW" > "$B/obj/.defs"; echo "== build flags changed: every object built again"; }
+DEFS_NOW="$( { printf '%s' "$CFLAGS" | sed 's/-DSB_GITREV=[^ ]* //'; cat "$D/include/mbedtls/mbedtls_config.h" 2>/dev/null; } | shasum | cut -c1-40)"; # (and the TLS library's own settings: atv_ios.c reads its structures)
+ [ "$(cat "$B/obj/.defs" 2>/dev/null)" = "$DEFS_NOW" ] || { rm -f "$B"/obj/*.o; mkdir -p "$B/obj"; echo "$DEFS_NOW" > "$B/obj/.defs"; echo "== build flags changed: every object built again"; }
 for f in $CORE "$ROOT"/src/ui/*.c $SCREENS "$ROOT"/src/main.c "$ROOT"/src/phone/*.c $PLATSRC; do
   o="$B/obj/$(echo "${f#$ROOT/src/}" | tr / _).o"
   if [ ! -f "$o" ] || [ "$f" -nt "$o" ] || [ "$f" = "$ROOT/src/core/applog.c" ] || [ -n "$(find "$ROOT/src" \( -name '*.h' -o -name '*.inc' \) -newer "$o" | head -1)" ] || [ "$B/sbkeys.h" -nt "$o" ] || [ "$B/sbxk.h" -nt "$o" ]; then

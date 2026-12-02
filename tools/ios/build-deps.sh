@@ -29,12 +29,18 @@ WANT=("$@"); [ ${#WANT[@]} -gt 0 ] || WANT=(sdl mbedtls curl engine dl dovi prev
 want() { for w in "${WANT[@]}"; do [ "$w" = "$1" ] && return 0; done; return 1; }
 todo() { [ -n "${FORCE:-}" ] || [ ! -f "$1" ]; }
 
-if want mbedtls && todo "$D/lib/libmbedtls.a"; then echo "== mbedTLS (ios)"
+# thread-safe TLS: the app's network workers handshake in parallel and TLS 1.3's PSA key slots are process-wide; without
+# mbedTLS's own locks they race (aborts and corruption in Android's 1.2.0 reports). A build without them is built again,
+# and curl after it (its structures carry mbedTLS's)
+MBT_OLD=0; grep -q '^#define MBEDTLS_THREADING_C' "$D/include/mbedtls/mbedtls_config.h" 2>/dev/null || MBT_OLD=1
+if want mbedtls && { todo "$D/lib/libmbedtls.a" || [ $MBT_OLD = 1 ]; }; then echo "== mbedTLS (ios)"
   [ -d "$W/mbedtls" ] || { mkdir -p "$W/mbedtls"; tar -xjf "$PRIV/src/mbedtls-3.6.2.tar.bz2" -C "$W/mbedtls" --strip-components 1; }
+  python3 "$W/mbedtls/scripts/config.py" -f "$W/mbedtls/include/mbedtls/mbedtls_config.h" set MBEDTLS_THREADING_C
+  python3 "$W/mbedtls/scripts/config.py" -f "$W/mbedtls/include/mbedtls/mbedtls_config.h" set MBEDTLS_THREADING_PTHREAD
   rm -rf "$W/mbedtls-build"; cmake -S "$W/mbedtls" -B "$W/mbedtls-build" "${TC[@]}" -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF -DMBEDTLS_FATAL_WARNINGS=OFF -DCMAKE_C_FLAGS="$FL" >/dev/null
   cmake --build "$W/mbedtls-build" -j "$J" >/dev/null && cmake --install "$W/mbedtls-build" >/dev/null; fi
 
-if want curl && todo "$D/lib/libcurl.a"; then echo "== curl (ios)"
+if want curl && { todo "$D/lib/libcurl.a" || [ $MBT_OLD = 1 ]; }; then echo "== curl (ios)"
   [ -f "$D/lib/libmbedtls.a" ] || { echo "mbedtls first"; exit 1; }
   [ -f "$W/curl/CMakeLists.txt" ] || { rm -rf "$W/curl"; mkdir -p "$W/curl"; tar -xJf "$PRIV/src/curl-8.11.1.tar.xz" -C "$W/curl" --strip-components 1; }
   rm -rf "$W/curl-build"; cmake -S "$W/curl" -B "$W/curl-build" "${TC[@]}" -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF \
