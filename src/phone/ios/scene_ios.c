@@ -37,14 +37,18 @@ static int blit_ready(void) {
 /* and every iPad: an A12X iPad on iPadOS 26.6.2 faulted the same way three times (1.2.1 crashes 1b076646, df6b7962,
    5990551d), its first frame (drawn to the screen, the glass copied) clean, the faults 40-80 ms after the offscreen frame
    began; the A10 iPad's the same. No iPhone has reported it (the owner's runs it every day) */
+/* and now every device: an A13 iPhone on iOS 27.0.1 faulted the same way 40 ms after its offscreen frame began (1.2.1 crash
+   92a3c927), the A12X iPad's signature in swapBuffers. Until the cause is known, no device draws offscreen; the first
+   frame (drawn to the screen, the glass copied) was clean on all of them. SB_SCENE=1 turns it back on (development) */
 static int old_gpu(void) { const char *r = (const char *)glGetString(GL_RENDERER); if (!r || getenv("SB_SCENE")) return 0;
+  return 1;
   { extern const char *ios_form(void); if (!strcmp(ios_form(), "tablet")) return 1; }
   static const char *const OLD[] = { "A7 GPU", "A8 GPU", "A8X GPU", "A9 GPU", "A9X GPU", "A10 GPU", "A10X GPU", "PowerVR" };
   for (unsigned i = 0; i < sizeof OLD / sizeof OLD[0]; i++) if (strstr(r, OLD[i])) return 1; return 0; }
 static void scene_fit(SDL_Window *w) {
   int dw = 0, dh = 0; SDL_GL_GetDrawableSize(w, &dw, &dh); if (dw <= 0 || dh <= 0) return;
   if (!sceneOn && old_gpu()) { if (sdlFbo < 0) { GLint f = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &f); sdlFbo = (int)f; } off = 1; gfx_set_screen_fbo((GLuint)sdlFbo);
-    fprintf(stderr, "[ios] an iPad or an older graphics chip (%s): frames drawn to the screen, the glass copied from it\n", (const char *)glGetString(GL_RENDERER)); return; }
+    fprintf(stderr, "[ios] frames drawn to the screen, the glass copied from it (%s; the offscreen frame off on every device)\n", (const char *)glGetString(GL_RENDERER)); return; }
   if (sceneOn && scene.w == dw && scene.h == dh) return;
   if (sdlFbo < 0) { GLint f = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &f); sdlFbo = (int)f; } /* (SDL's own, bound while the first frame is shown) */
   if (sceneOn) gfx_target_free(&scene); sceneOn = gfx_target_create(&scene, dw, dh) && blit_ready();
