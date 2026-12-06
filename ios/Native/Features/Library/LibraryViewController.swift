@@ -45,7 +45,6 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
             button.configuration?.titleLineBreakMode = .byTruncatingTail
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         }
-        filterButton.accessibilityLabel = libraryText("Filter")
         sortButton.accessibilityLabel = libraryText("Order")
         sortButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let controls = UIStackView(arrangedSubviews: [filterButton, sortButton])
@@ -89,6 +88,10 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
         swipe.delegate = self
         grid.addGestureRecognizer(swipe)
         grid.panGestureRecognizer.require(toFail: swipe)
+        grid.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(hold(_:))))
+        let rightClick = UITapGestureRecognizer(target: self, action: #selector(openCardActions(_:)))
+        rightClick.buttonMaskRequired = .secondary
+        grid.addGestureRecognizer(rightClick)
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -135,7 +138,6 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
             let label = "\(name) · \(count)"
             if index == state.filter {
                 filterButton.configuration?.title = label
-                filterButton.accessibilityValue = label
             }
             return UIAction(title: label, state: index == state.filter ? .on : .off) { _ in sb_library_filter(index) }
         }
@@ -197,7 +199,7 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
         }
         if card.collection == 0 {
             let revision = state.revision
-            cell.accessibilityCustomActions = [UIAccessibilityCustomAction(name: libraryText("Options")) { [weak self, weak cell] _ in
+            cell.accessibilityCustomActions = [UIAccessibilityCustomAction(name: libraryText("Hold to open its menu")) { [weak self, weak cell] _ in
                 self?.open(indexPath, revision: revision, menu: true, cell: cell)
                 return true
             }]
@@ -214,15 +216,16 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
         open(indexPath, revision: state.revision, menu: false, cell: collectionView.cellForItem(at: indexPath))
     }
 
-    func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
-        guard let card = readCard(at: indexPath), card.collection == 0 else { return nil }
-        let revision = state.revision
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-            UIMenu(children: [UIAction(title: libraryText("Options"), image: UIImage(systemName: "ellipsis.circle")) { [weak self] _ in
-                let cell = self?.grid.cellForItem(at: indexPath)
-                self?.open(indexPath, revision: revision, menu: true, cell: cell)
-            }])
-        }
+    @objc private func hold(_ gesture: UILongPressGestureRecognizer) {
+        if gesture.state == .began { openCardActions(gesture) }
+    }
+
+    @objc private func openCardActions(_ gesture: UIGestureRecognizer) {
+        guard let indexPath = grid.indexPathForItem(at: gesture.location(in: grid)),
+              let card = readCard(at: indexPath),
+              let cell = grid.cellForItem(at: indexPath) as? PosterCell else { return }
+        if card.collection != 0 { cell.acknowledgeHold() }
+        open(indexPath, revision: state.revision, menu: true, cell: cell)
     }
 
     private func open(_ indexPath: IndexPath, revision: UInt32, menu: Bool, cell: UIView?) {

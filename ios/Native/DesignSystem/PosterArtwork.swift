@@ -13,6 +13,7 @@ enum NativeStyle {
     }
 }
 
+@MainActor
 final class PosterArtwork {
     struct Result {
         let image: UIImage
@@ -38,21 +39,20 @@ final class PosterArtwork {
     func clear() { cache.removeAllObjects() }
     func cancelPending() { workers.cancelAllOperations() }
 
-    @MainActor
-    func request(poster: String, backdrop: String, pixels: Int, completion: @escaping (Result?) -> Void) -> Operation? {
+    func request(poster: String, backdrop: String, pixels: Int, completion: @escaping @MainActor (Result?) -> Void) -> Operation? {
         if poster.isEmpty && backdrop.isEmpty {
             completion(nil)
             return nil
         }
-        let key = "\(pixels)|\(poster)|\(backdrop)" as NSString
-        if let cached = cache.object(forKey: key) {
+        let key = "\(pixels)|\(poster)|\(backdrop)"
+        if let cached = cache.object(forKey: key as NSString) {
             completion(cached.result)
             return nil
         }
 
         let operation = BlockOperation()
         operation.addExecutionBlock { [weak operation, weak self] in
-            guard let operation = operation, !operation.isCancelled, let self = self else { return }
+            guard let operation = operation, !operation.isCancelled else { return }
             let result: Result? = autoreleasepool {
                 if let image = Self.thumbnail(poster, pixels: pixels) {
                     return Result(image: image, isPoster: true)
@@ -61,18 +61,19 @@ final class PosterArtwork {
                       let image = Self.thumbnail(backdrop, pixels: min(pixels * 2, 960)) else { return nil }
                 return Result(image: image, isPoster: false)
             }
-            if let result = result, let bitmap = result.image.cgImage {
-                self.cache.setObject(Entry(result), forKey: key, cost: bitmap.bytesPerRow * bitmap.height)
-            }
-            DispatchQueue.main.async {
-                if !operation.isCancelled { completion(result) }
+            DispatchQueue.main.async { [weak self] in
+                guard !operation.isCancelled, let self = self else { return }
+                if let result = result, let bitmap = result.image.cgImage {
+                    self.cache.setObject(Entry(result), forKey: key as NSString, cost: bitmap.bytesPerRow * bitmap.height)
+                }
+                completion(result)
             }
         }
         workers.addOperation(operation)
         return operation
     }
 
-    private static func thumbnail(_ url: String, pixels: Int) -> UIImage? {
+    private nonisolated static func thumbnail(_ url: String, pixels: Int) -> UIImage? {
         guard !url.isEmpty else { return nil }
         var length = 0
         var downloaded: Int32 = 0

@@ -3,7 +3,7 @@
 The Library tab in the main app uses a Swift collection view. The C Library remains the
 source of filters, counts, sorting, collections, playback progress and profile-scoped data.
 Selecting a poster calls the existing title or playback route. Press and hold a title,
-or right-click it, and choose **Options** to open the existing card actions.
+or right-click it, to open the existing card actions. VoiceOver exposes them as a custom action.
 
 The surrounding app navigation, sheets, player and sidebars still use their existing
 controllers. Library yields to them during overlays and transitions, and keeps its

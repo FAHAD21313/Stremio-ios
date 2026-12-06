@@ -116,4 +116,12 @@ final class PosterCell: UICollectionViewCell {
         name.isHidden = isPoster
         scrim.isHidden = isPoster
     }
+
+    func acknowledgeHold() {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        shake.values = [0, -5, 4, -2, 0]
+        shake.duration = 0.24
+        contentView.layer.add(shake, forKey: "hold")
+    }
 }
