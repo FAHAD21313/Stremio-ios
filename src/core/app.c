@@ -318,6 +318,15 @@ static int toast_kind_of(const char *m) {
   return TK_NONE;
 }
 static double toastAt; /* (when the words came: a mark's sign pops in from then) */
+#ifdef SB_IOS
+int app_allows_native_library(void) {
+  static double overlay_at = -1;
+  if (app_overlay) overlay_at = NOW;
+  return SCR == SCR_LIB && app_splash_done && !splash_up() &&
+         !app_overlay && NOW - overlay_at > 0.4 && !toastOn && toastA.v < 0.002f &&
+         !player_open() && !player_shown() && !saver_on() && !xin.on && !xmvT.on && !xoutT.on;
+}
+#endif
 void toast(const char *msg, int ms, const char *key) {
   toastAt = NOW;
   fprintf(stderr, "[toast] %s\n", msg); /* the kept log shows what the screen said */

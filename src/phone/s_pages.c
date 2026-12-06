@@ -16,6 +16,10 @@
 #include "core/coll.h"
 #include <math.h>
 #include <sys/statvfs.h>
+#ifdef SB_IOS
+#include "phone/ios/native_library.h"
+static unsigned library_revision;
+#endif
 
 /* ---- Library ---- */
 /* the same as the TV's: All, Movies, Series, In progress, Watched, Not watched (each with its count), four orders
@@ -47,7 +51,11 @@ static void lib_colls(void) {
     int kn = asks < 8 ? coll_known(key) : 0; if (kn == 0) { asks++; continue; } if (kn < 0) continue; const Coll *c = coll_get(key); if (!c || c->n < 2) continue;
     Item *it = &LC.items[LC.n++]; memset(it, 0, sizeof *it); snprintf(it->type, sizeof it->type, "collection"); snprintf(it->id, sizeof it->id, "%s", cid); snprintf(it->name, sizeof it->name, "%s", c->name[0] ? c->name : nm);
     snprintf(it->poster, sizeof it->poster, "%s", c->poster[0] ? c->poster : o->poster); snprintf(it->background, sizeof it->background, "%s", c->backdrop[0] ? c->backdrop : o->background); snprintf(it->videoId, sizeof it->videoId, "%s", o->id); }
-  L.counts[6] = LC.n; if (L.filter == 6) { itemlist_clear(&L.shown); L.shown.items = calloc(LC.n ? LC.n : 1, sizeof(Item)); L.shown.n = LC.n; memcpy(L.shown.items, LC.items, sizeof(Item) * LC.n); } }
+  L.counts[6] = LC.n; if (L.filter == 6) { itemlist_clear(&L.shown); L.shown.items = calloc(LC.n ? LC.n : 1, sizeof(Item)); L.shown.n = LC.n; memcpy(L.shown.items, LC.items, sizeof(Item) * LC.n); }
+#ifdef SB_IOS
+  ++library_revision;
+#endif
+}
 static int g_lsk;
 static int lcmp(const void *a, const void *b) { const LibIt *x = a, *y = b; double d;
   if (g_lsk == 2) return strcasecmp(x->it.name, y->it.name);
@@ -83,6 +91,10 @@ static void lib_enter(const void *p) { (void)p; bg_clear(); extern int app_enter
 static void lib_tick(float dt) { timer_tick(&L.sw, dt); if (L.lib != lib_version()) lib_build(); else if (L.all) lib_colls(); }
 static void lib_draw(void) {
   if (!L.all || L.lib != lib_version()) lib_build(); /* (drawn before it is entered: a page swiped in shows its titles, not an empty grid that fills on landing) */
+#ifdef SB_IOS
+  extern int phGhost;
+  if (!phGhost && ios_library_visible()) return;
+#endif
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1); scroll_tick(&L.v);
   float y = INS_T + 200 - L.v.pos; int tb = ph_tablet(); /* (under the header) */
   float sk = L.sw.on ? ease_apply(EASE_OUT, timer_x(&L.sw)) : 1; gfx_opacity_push(0.2f + 0.8f * sk); gfx_offset_push(110 * L.swDir * (1 - sk), L.swDir ? 0 : 30 * (1 - sk));
@@ -124,8 +136,57 @@ static void lib_draw(void) {
 int ph_lib_section_n(void) { return LNF; }
 const char *ph_lib_section(int p, int *on, char *count, int cap) { int i = LF_ORD[p]; *on = i == L.filter; if (L.all) snprintf(count, cap, "%d", L.counts[i]); else count[0] = 0; return T(LF_LB[i]); }
 void ph_lib_section_go(int p) { if (p >= 0 && p < LNF) lib_filter(LF_ORD[p], 0); }
-static int lib_key(int k) { if (k == K_OK && L.fi >= 0 && L.fi < L.shown.n) { app_open_item(&L.shown.items[L.fi]); return 1; } if (k == K_CH_UP) { scroll_top(&L.v); return 1; } if (k == K_BACK) { app_go(SCR_HOME, NULL, 1); return 1; } return 0; }
+static int lib_key(int k) { if (k == K_OK && L.fi >= 0 && L.fi < L.shown.n) { app_open_item(&L.shown.items[L.fi]); return 1; } if (k == K_CH_UP) { scroll_top(&L.v);
+#ifdef SB_IOS
+  ios_library_scroll_top();
+#endif
+  return 1; } if (k == K_BACK) { app_go(SCR_HOME, NULL, 1); return 1; } return 0; }
 static const Item *lib_focused(void) { return L.fi >= 0 && L.fi < L.shown.n ? &L.shown.items[L.fi] : NULL; }
+#ifdef SB_IOS
+SBLibraryState sb_library_state(void) {
+  int signed_in = sb_signed_in();
+  return (SBLibraryState){library_revision, signed_in ? L.shown.n : 0, lf_pos(L.filter), lib_sort_key(), signed_in};
+}
+static const Item *library_row(unsigned revision, int row) {
+  return revision == library_revision && row >= 0 && row < L.shown.n && sb_signed_in() ? &L.shown.items[row] : NULL;
+}
+int sb_library_card(unsigned revision, int row, SBLibraryCard *card, char *poster, char *backdrop, size_t capacity) {
+  const Item *item = library_row(revision, row);
+  if (!item) return 0;
+  int ph_dl_done_any(const char *);
+  *card = (SBLibraryCard){item->name, item->progress, lib_item_watched(item), ph_dl_done_any(item->id), !strcmp(item->type, "collection")};
+  sb_poster_of(item, poster, capacity);
+  sb_bg_small(item, backdrop, capacity);
+  return 1;
+}
+int sb_library_filter_count(void) { return LNF; }
+const char *sb_library_filter_label(int filter, int *count) {
+  if (filter < 0 || filter >= LNF) { *count = 0; return ""; }
+  int key = LF_ORD[filter];
+  *count = L.counts[key];
+  return T(LF_LB[key]);
+}
+const char *sb_library_sort_label(int order) { return order >= 0 && order < 4 ? T(LS_LB[order]) : ""; }
+const char *sb_library_empty(void) {
+  if (!sb_signed_in()) return T("Sign in to keep your Library and where you stopped, the same as on your TV.");
+  return T(L.nall ? "Nothing here yet. Try another filter" : "Your library is empty.");
+}
+uint32_t sb_library_accent(void) { return ACC2; }
+void sb_library_filter(int filter) {
+  if (SCR == SCR_LIB && filter >= 0 && filter < LNF) ph_lib_section_go(filter);
+}
+void sb_library_sort(int order) { if (SCR == SCR_LIB) sort_pick(order); }
+void sb_library_open(unsigned revision, int row, int menu, float x, float y, float width, float height) {
+  const Item *item = library_row(revision, row);
+  if (SCR != SCR_LIB || !item || app_overlay) return;
+  if (menu) {
+    extern void ph_held_at(float, float, float, float);
+    ph_held_at(x * SB_W, y * SB_H, width * SB_W, height * SB_H);
+    if (app_card_menu_hook) app_card_menu_hook(item);
+  } else app_open_item(item);
+}
+void sb_library_activity(void) { app_touch(); }
+#endif
 /* ---- Downloads: what is kept on the phone (the third tab): a card per film or episode alone, or per season (its
    episodes inside when open). A tap plays a finished one, pauses or goes on with one under way; swiped left it is
    deleted (a tick of the phone as it passes the point of no return); held, the stream it came from in full. Select

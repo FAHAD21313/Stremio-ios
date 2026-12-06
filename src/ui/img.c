@@ -163,16 +163,16 @@ static void load_(Img *im);
 static void decode_part(Img *im, unsigned char *data, size_t len, int fromNet, const char *key);
 static double mono_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 static void load(Img *im) { dec_enter(); int ok = small_load(im); dec_leave(); if (ok) __atomic_add_fetch(&stThumb, 1, __ATOMIC_RELAXED); else load_(im); }
-static void load_(Img *im) {
-  char key[2048]; snprintf(key, sizeof key, "img:%s", im->src);
+/* Shared source policy for the legacy renderer and UIKit artwork workers. */
+static unsigned char *read_source(const char *source, const char *key, size_t *length, int *downloaded, int *gone) {
   size_t len = 0; unsigned char *data = cache_read(key, 14 * 86400, &len);
   int fromNet = 0;
-  if (!data && !strncmp(im->src, "file://", 7)) { FILE *f = fopen(im->src + 7, "rb"); if (f) { fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); if (n > 0) { data = malloc(n); len = fread(data, 1, n, f); } fclose(f); } } /* a bundled picture */
-  else if (!data) { char nk[2100]; snprintf(nk, sizeof nk, "neg:%s", im->src); char np[1200];
-    if (cache_file(nk, 86400, np, sizeof np)) { __atomic_add_fetch(&stNeg, 1, __ATOMIC_RELAXED); im->gone = 1; im->fails++; im->failAt = mono_s(); im->state = 3; return; } /* missing yesterday: not asked again for a day */
-    int st; data = net_fetch_sync(im->src, &len, &st, 20000); fromNet = 1;
-    if (!data && strstr(im->src, "images.metahub.space/")) { /* Metahub down, or without it: the same picture from TMDB, by the IMDb id in its address (kept under Metahub's) */
-      const char *tt = strstr(im->src, "/tt"), *kind = strstr(im->src, "/background/") ? "backdrop_path" : strstr(im->src, "/poster/") ? "poster_path" : NULL;
+  if (!data && !strncmp(source, "file://", 7)) { FILE *f = fopen(source + 7, "rb"); if (f) { fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); if (n > 0) { data = malloc(n); len = fread(data, 1, n, f); } fclose(f); } } /* a bundled picture */
+  else if (!data) { char nk[2100]; snprintf(nk, sizeof nk, "neg:%s", source); char np[1200];
+    if (cache_file(nk, 86400, np, sizeof np)) { *gone = 1; return NULL; } /* missing yesterday: not asked again for a day */
+    int st; data = net_fetch_sync(source, &len, &st, 20000); fromNet = 1;
+    if (!data && strstr(source, "images.metahub.space/")) { /* Metahub down, or without it: the same picture from TMDB, by the IMDb id in its address (kept under Metahub's) */
+      const char *tt = strstr(source, "/tt"), *kind = strstr(source, "/background/") ? "backdrop_path" : strstr(source, "/poster/") ? "poster_path" : NULL;
       char id[16] = ""; if (tt) { size_t k = 1; while (k < 14 && tt[k] && tt[k] != '/') k++; snprintf(id, sizeof id, "%.*s", (int)(k - 1), tt + 1); }
       char path[64], url[1200], hdr[480]; snprintf(path, sizeof path, "/find/%s?external_source=imdb_id", id);
       if (kind && id[0] && tmdb_call_any(path, url, sizeof url, hdr, sizeof hdr)) { size_t fl = 0; int fs = 0; unsigned char *fb = net_fetch_sync_hdr(url, hdr[0] ? hdr : NULL, &fl, &fs, 10000);
@@ -180,7 +180,38 @@ static void load_(Img *im) {
         const char *arr[] = { "movie_results", "tv_results" }; for (int a = 0; a < 2 && !pp; a++) { const cJSON *r = cJSON_GetArrayItem(js_arr(j, arr[a]), 0); const char *v = js_str(r, kind, ""); if (*v) pp = v; }
         if (pp) { char alt[400]; snprintf(alt, sizeof alt, "https://image.tmdb.org/t/p/%s%s", kind[0] == 'b' ? "w1280" : "w500", pp); int s2; data = net_fetch_sync(alt, &len, &s2, 20000); if (data) { st = 200; fprintf(stderr, "[img] Metahub had none: TMDB's %s for %s\n", kind[0] == 'b' ? "backdrop" : "poster", id); } }
         cJSON_Delete(j); } }
-    if (!data && (st == 404 || st == 410)) { cache_write(nk, (const unsigned char *)"1", 1); im->gone = 1; } } /* (the host has no such picture: remembered, never retried) */
+    if (!data && (st == 404 || st == 410)) { cache_write(nk, (const unsigned char *)"1", 1); *gone = 1; } } /* (the host has no such picture: remembered, never retried) */
+  *length = len;
+  *downloaded = fromNet;
+  return data;
+}
+#ifdef SB_IOS
+#include "phone/ios/native_library.h"
+unsigned char *sb_library_artwork(const char *url, size_t *length, int *downloaded) {
+  char key[2048];
+  snprintf(key, sizeof key, "img:%s", url);
+  *length = 0;
+  *downloaded = 0;
+  int gone = 0;
+  return read_source(url, key, length, downloaded, &gone);
+}
+void sb_library_artwork_cache(const char *url, const unsigned char *bytes, size_t length) {
+  if (length > 300 * 1024) return;
+  char key[2048];
+  snprintf(key, sizeof key, "img:%s", url);
+  cache_write(key, bytes, length);
+}
+#endif
+static void load_(Img *im) {
+  char key[2048]; snprintf(key, sizeof key, "img:%s", im->src);
+  size_t len = 0; int fromNet = 0, gone = 0;
+  unsigned char *data = read_source(im->src, key, &len, &fromNet, &gone);
+  if (gone) im->gone = 1;
+  if (!data && gone && !fromNet) {
+    __atomic_add_fetch(&stNeg, 1, __ATOMIC_RELAXED);
+    im->fails++; im->failAt = mono_s(); im->state = 3;
+    return;
+  }
   if (!data || len < 64) { fprintf(stderr, "[img] failed %s\n", im->src); free(data); im->fails++; im->failAt = mono_s(); im->state = 3; return; }
   __atomic_add_fetch(fromNet ? &stNet : &stOrig, 1, __ATOMIC_RELAXED);
   dec_enter(); decode_part(im, data, len, fromNet, key); dec_leave();

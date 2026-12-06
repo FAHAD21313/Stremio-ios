@@ -97,12 +97,13 @@ jobs:
           path: build/ios/tp
           key: ios-third-party-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('tools/ios/build.sh', 'third_party/**') }}
 
-      - name: Build both iOS IPAs and check packaging
+      - name: Build the iOS app and check packaging
         run: |
           set -euo pipefail
-          bash tools/ios/build-native-probe.sh
           bash tools/ios/build.sh
           bash tools/ios/ipa.sh
+          xcrun nm build/ios/StremioOrigin.dbg > "$RUNNER_TEMP/ios-symbols.txt"
+          grep -Eq '[[:space:]]_sb_native_library_create$' "$RUNNER_TEMP/ios-symbols.txt"
           reference=(dist/stremio-origin-ios-*.ipa)
           test "${#reference[@]}" -eq 1
           unzip -tq "${reference[0]}"
@@ -131,7 +132,6 @@ jobs:
           path: |
             build/ios/StremioOrigin.dSYM
             build/ios/ios-toolchain.txt
-            build/ios-probe/dependencies.txt
           if-no-files-found: error
 
   nightly:
@@ -162,7 +162,7 @@ jobs:
             printf 'Build **%s** from commit `%s`.\n\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
             printf 'Download **%s** from Assets and sign it with your sideloading tool before installing it on iPhone or iPad.\n\n' "$ipa"
             printf 'Build and packaging checks passed on macOS. Device testing is pending.\n\n'
-            printf '[Build logs and test app](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf '[Build logs and diagnostics](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
           } > "$notes"
           gh release create "nightly-$GITHUB_RUN_NUMBER" "${reference[0]}" "dist/$ipa.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \

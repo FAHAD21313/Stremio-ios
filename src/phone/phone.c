@@ -7,6 +7,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include "phone/phone.h"
+#ifdef SB_IOS
+#include "phone/ios/native_library.h"
+#endif
 #include "ui/img.h"
 #include "core/keys.h"
 #include "core/i18n.h"
@@ -722,8 +725,22 @@ static void side_draw(float cy, float r) {
   circle_btn(PAD + r, cy, r, "ph_sidebar", WHITE_A(240), 0, side_act); /* its button, over it: a tap puts it away */
   sideDrawing = 0; }
 static void bar_draw_in(void);
+int cast_mini_want(void);
 float phMiniH; static Tween miniT; /* the cast mini player: there while a title plays on the TV, on every page but Settings */
-int cast_mini_want(void); void cast_mini_content(float x, float y, float w, float h); void cast_mini_fly(float x, float y, float h); void cast_mini_place(float x, float y, float w, float h); float cast_mini_fly_k(void);
+#ifdef SB_IOS
+int phone_library_band(float *start, float *end) {
+  if (sideOpen || sideA.v > 0.005f || qpOpen || qpA.v > 0.005f ||
+      sheetShown || ph_sheet_on() || tabGoing || F.drag == 8) return 0;
+  float mini = cast_mini_want() ? 118 : phMiniH;
+  *start = (insT0 + (ph_tablet() ? TB_ROOM + mini : 4)) / SB_H;
+  *end = (SB_H - INS_B - (ph_tablet() ? 0 : 124 + mini)) / SB_H;
+  return *end > *start;
+}
+void sb_library_swipe(int delta) {
+  if (SCR == SCR_LIB && !app_overlay && delta) tab_act(delta < 0 ? 0 : 2, 0);
+}
+#endif
+void cast_mini_content(float x, float y, float w, float h); void cast_mini_fly(float x, float y, float h); void cast_mini_place(float x, float y, float w, float h); float cast_mini_fly_k(void);
 static struct { const char *icon; HitFn act; float k; int seen; } TR; /* a tablet: a page's button on the bar's line, at its right (asked each frame) */
 void ph_bar_trail(const char *icon, HitFn act, float k) { if (phGhost) return; TR.icon = icon; TR.act = act; TR.k = k; TR.seen = 1; }
 static int barLate; /* a tablet searching: the bar drawn over the search layer, by it (it stays the way to the other places) */
@@ -739,7 +756,15 @@ static void bar_draw_in(void) {
   { int mw = cast_mini_want() && SCR != SCR_SET && !ph_search_on(); /* (not in Settings, not while searching: the bar is the search field then) */ tween_to(&miniT, mw, 0.32f, EASE_WEB); tween_tick(&miniT, phDt); phMiniH = 118 * miniT.v; }
   float rowR = CX.seen && CX.n && CX.show.to > 0.5f && !cx_beside(&CX) ? 24 + 72 : 0, miniY = tb ? cy + r + 12 : cy - r - 12 - 106; /* (the mini player: right over the bar; the page's row of choices over it; a tablet: under them) */
   if (tb) { barTop = 0; barBot = cy + r + rowR + phMiniH + 8; } else { barTop = cy - r - rowR - phMiniH - 8; barBot = 1e9f; } /* the bar, its row of choices and the mini player: what is under them is never pressed */
+#ifdef SB_IOS
+  if (SCR == SCR_LIB && ios_library_visible()) {
+    /* The UIKit grid sits beside the bar. There are no Library pixels underneath it to blur. */
+    glassOk = gmOk = needGm = 0;
+  } else
+#endif
+  {
   needGm = 1; if (tb) glass_band(0, flyT.on ? SB_H : cy + r + 14 + 72 + phMiniH + 24); else glass_grab(flyT.on ? 0 : cy - r - 24 - 72 - phMiniH - 24); /* the page under the bar and its row of choices, before anything is drawn over it (a bubble flying: the whole page, for its glass all the way) */
+  }
   { void pplat_tilt(float *x, float *y); float tx, ty; pplat_tilt(&tx, &ty); static float lx, ly; float wx = tx * 35, wy = ty * 35; lx += (wx - lx) * clampf(phDt * 6, 0, 1); ly += (wy - ly) * clampf(phDt * 6, 0, 1); gfx_liquid_light(lx, ly); } /* the light moves as the phone tilts */
   if (tb) { float hb = fmaxf(cy + r + rowR + phMiniH, INS_T - 10); gfx_rrect_v(0, 0, SB_W, hb, 0, col_alpha(PAGE | 0xff000000u, 0.6f), col_alpha(PAGE | 0xff000000u, 0.38f)); gfx_rrect_v(0, hb, SB_W, 64, 0, col_alpha(PAGE | 0xff000000u, 0.38f), col_alpha(PAGE | 0xff000000u, 0)); } /* (a tablet: the shade reaches under its row of choices and the mini player too, as iPadOS's scroll edge: posters and words no longer show sharp between the pills) */ else gfx_rrect_v(0, cy - 40, SB_W, SB_H - cy + 40, 0, col_alpha(PAGE | 0xff000000u, 0), col_alpha(PAGE | 0xff000000u, 0.5f)); /* a little shade under the bar (over it at the top) */
   /* the row of choices */
@@ -1051,6 +1076,10 @@ static int key_down(SDL_Keycode sy, int cmd, int sh, int other, int rep) {
     if (SCR == SCR_LOGIN) return 0; /* (the preview: Esc on the sign-in ends it, as before) */
 #endif
     if (!rep) key_back(); return 1; }
+#ifdef SB_IOS
+  if (ios_library_visible() && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
+                               sy == SDLK_RETURN || sy == SDLK_KP_ENTER || sy == SDLK_SPACE)) return 1;
+#endif
   if (sy == SDLK_TAB) { kf_move(sh ? 5 : 4, 0); return 1; }
   if (sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN) { kf_move(sy == SDLK_LEFT ? 0 : sy == SDLK_RIGHT ? 1 : sy == SDLK_UP ? 2 : 3, 0); return 1; }
   if (sy == SDLK_RETURN || sy == SDLK_KP_ENTER || sy == SDLK_SPACE) { if (rep) return 1; if (kbRing && kf_activate()) return 1; kf_move(3, 0); return 1; } /* (no ring yet: it shows) */

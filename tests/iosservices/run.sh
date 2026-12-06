@@ -20,6 +20,10 @@ fi
   "$root/src/core/net.c" "$root/src/core/store.c" "$root/third_party/cjson/cJSON.c" \
   "${curl_flags[@]}" -lm -o "$work/test"
 
+"${CC:-cc}" -std=c11 "${platform_flags[@]}" -DSB_PHONE=1 -I"$root/src" -I"$root/third_party/cjson" \
+  "$root/tests/iosservices/lifecycle.c" "$root/src/core/app_services.c" -o "$work/lifecycle"
+"$work/lifecycle"
+
 mkdir "$work/data"
 fixture="$root/ios/Native/Resources/ServiceProbe.json"
 python3 - "$work/test" "$work/data" "$fixture" <<'PY'
@@ -61,4 +65,4 @@ PY
 "$work/test" "$work/data" "$work/missing.json" fail
 printf '{"ok": false}\n' > "$work/bad.json"
 "$work/test" "$work/data" "$work/bad.json" fail
-echo "C callback delivery and disk persistence passed with no SDL or render loop"
+echo "C service order, callback delivery and disk persistence passed with no SDL or render loop"

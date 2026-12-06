@@ -5,6 +5,7 @@
    core/, ui/ and screens/. */
 #include <SDL2/SDL.h>
 #include <stdio.h>
+#include <ctype.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,6 +87,10 @@ static void on_crash(int sig, siginfo_t *si, void *uc) {
 #include "ui/icon.h"
 #include "core/keys.h"
 #include "core/app.h"
+#include "core/app_services.h"
+#ifdef SB_IOS
+#include "phone/ios/native_library.h"
+#endif
 #include "core/best.h"
 #include "core/pace.h"
 #include "core/stress.h"
@@ -416,9 +421,12 @@ int main(int argc, char **argv) {
     SDL_Event e; Uint32 tEv0 = SDL_GetTicks(); { extern int sbInBg; sbInBg = inBg; } /* TEMPORARY (the download speed log) */
     if (inBg) { while (SDL_PollEvent(&e)) { if (e.type == SDL_APP_DIDENTERFOREGROUND || (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SHOWN || e.window.event == SDL_WINDOWEVENT_RESTORED))) inBg = 0; /* (drawn again only once its surface is back) */ else if (e.type == SDL_QUIT) app_quit(); }
       if (!inBg) { int nw = 0, nh = 0; SDL_GL_GetDrawableSize(win, &nw, &nh); if (nw > 0 && nh > 0 && (nw != dw || nh != dh)) { SDL_Event rz; memset(&rz, 0, sizeof rz); rz.type = SDL_WINDOWEVENT; rz.window.event = SDL_WINDOWEVENT_SIZE_CHANGED; rz.window.data1 = nw; rz.window.data2 = nh; SDL_PushEvent(&rz); fprintf(stderr, "[app] back in sight at %dx%d (was %dx%d): laid out again\n", nw, nh, dw, dh); } } /* (a size change while out of sight, the small window's or a turn, was dropped with the other events: the page kept the old shape) */
-      if (inBg) { extern void app_clock(void); app_clock(); net_pump(); store_pump(); p2p_pump();
+      if (inBg) {
+#ifdef SB_IOS
+        ios_library_update(0);
+#endif
+        app_services_pump(0);
 #ifdef SB_PHONE
-        { extern void ph_dl_tick(void); extern void cast_pump(void); ph_dl_tick(); cast_pump(); } /* (and the TV: its notification, its lock-screen buttons) */
         { extern int pplat_pip(void); extern void pplat_pip_sub(const char *); extern void player_sub_text(char *, size_t); static int pipWas;
           int pip = player_open() && pplat_pip(); if (pip && !pipWas) pplat_pip_sub(NULL); /* (a new small window: its words sent again) */ if (pip) { char t[1200]; extern void video_pump(void); video_pump(); player_sub_text(t, sizeof t); pplat_pip_sub(t); } else if (pipWas) pplat_pip_sub(""); /* (the clock read here: the player, which reads it as it draws, draws nothing now) */
           pipWas = pip; if (pip) { SDL_Delay(60); last = SDL_GetTicks(); continue; } } /* picture in picture: its subtitles, looked at 16 times a second */
@@ -493,7 +501,7 @@ int main(int argc, char **argv) {
     static int profSlow = -1; if (profSlow < 0) profSlow = getenv("SB_PROF") && !strcmp(getenv("SB_PROF"), "slow"); int profMark = profN; /* SB_PROF=slow: only frames over 30 ms keep their samples */
     Uint32 tEv = SDL_GetTicks() - tEv0;
     applog_heartbeat(app_focused() && !app_behind() && crashrep_power_on()); /* (the freeze watchdog: a pass of the loop; watched only in front, with the focus, the TV on) */
-    Uint32 tP0 = SDL_GetTicks(); net_pump(); sb_meta_tick(); Uint32 tNet = SDL_GetTicks() - tP0; store_pump(); { extern void coll_pump(void); coll_pump(); } p2p_pump();
+    Uint32 tP0 = SDL_GetTicks(); Uint32 tNet = app_services_pump(1);
     if (app_behind()) { app_tick_behind(dtReal < 0.25f ? dtReal : 0.25f); mem_guard(); if (app_behind()) SDL_WaitEventTimeout(NULL, 100); continue; } /* behind another app (#69): nothing drawn, no pictures, no pace; a key or the focus wakes it at once (and back in front: drawn at once) */
     img_frame(); Uint32 tI0 = SDL_GetTicks(); img_pump(); Uint32 tImg = SDL_GetTicks() - tI0; static double accPre; double accPreFrame = SDL_GetTicks() - tP0 + tEv; accPre += accPreFrame;
     run_script(script, frame); stress_tick();
@@ -545,6 +553,9 @@ int main(int argc, char **argv) {
     video_ss_tick(); /* (the TV's screen-saver request from the first menu: a few flag checks a frame) */
     { extern void crashrep_tick(void); crashrep_tick(); } /* (a waiting crash report, once the app has run a few seconds) */
     app_tick(dt); splash_tick(dt);
+#ifdef SB_IOS
+    ios_library_update(1);
+#endif
     Uint32 tA = SDL_GetTicks();
     { extern uint32_t hub_frame_clear(uint32_t page, int live); int lv = player_live(); gfx_begin(hub_frame_clear(lv ? RGBA(0, 0, 0, 0) : PAGE, lv)); } /* the video plane shows through the transparent window; All channels covering it all: cleared to its own colour (its base then costs nothing) */
 #ifdef SB_MAC

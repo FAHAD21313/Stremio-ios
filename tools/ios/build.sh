@@ -157,12 +157,19 @@ if [ -n "$CHECK" ]; then   # what the C objects still ask for that none of them 
   nm -g -u "${COBJ[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" 2>/dev/null | awk 'NF==1 && $1 !~ /:$/{print $1}' | sort -u > "$B/wanted.txt"
   comm -23 "$B/wanted.txt" "$B/defined.txt" > "$B/missing.txt"; echo "== compiled; names asked for and not in the app's own objects: $B/missing.txt ($(wc -l < "$B/missing.txt" | tr -d ' '))"; exit 0; fi
 [ -f "$D/lib/libcurl.a" ] || { echo "run tools/ios/build-deps.sh first"; exit 1; }
-FW="-framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework OpenGLES -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreAudio -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework CoreMotion  -framework GameController -framework Metal -framework CoreBluetooth -framework MediaPlayer -framework UserNotifications -framework Network -framework Security -framework SystemConfiguration -framework CoreServices -framework CoreText -framework CoreFoundation -framework MobileCoreServices"
+SWIFTC="$(xcrun --sdk iphoneos --find swiftc)"
+SWIFTLIB="$(dirname "$SWIFTC")/../lib/swift/iphoneos"
+NATIVE_OBJ="$B/obj/NativeLibrary.o"
+"$SWIFTC" -sdk "$SDK" -target "arm64-apple-ios$MIN" -swift-version 5 \
+  -module-name StremioOriginNative -parse-as-library -whole-module-optimization -O -g \
+  -import-objc-header "$ROOT/src/phone/ios/native_library.h" \
+  "$ROOT"/ios/Native/DesignSystem/*.swift "$ROOT"/ios/Native/Features/Library/*.swift -emit-object -o "$NATIVE_OBJ"
+FW="-framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework ImageIO -framework OpenGLES -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreAudio -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework CoreMotion  -framework GameController -framework Metal -framework CoreBluetooth -framework MediaPlayer -framework UserNotifications -framework Network -framework Security -framework SystemConfiguration -framework CoreServices -framework CoreText -framework CoreFoundation -framework MobileCoreServices"
 LIBS="$D/lib/libSDL2.a $D/lib/libcurl.a $D/lib/libmbedtls.a $D/lib/libmbedx509.a $D/lib/libmbedcrypto.a"; for l in everest p256m; do [ -f "$D/lib/lib$l.a" ] && LIBS="$LIBS $D/lib/lib$l.a"; done
 for l in sbprev sbdl; do [ -f "$D/lib/lib$l.a" ] && LIBS="$LIBS $D/lib/lib$l.a"; done
 [ -f "$D/lib/libSDL2main.a" ] && LIBS="$LIBS $D/lib/libSDL2main.a"
 [ -f "$D/lib/sbengine.framework/sbengine" ] || echo "   (no torrent engine yet: tools/ios/build-deps.sh engine)"
-$CXX $OPT -fobjc-arc -fobjc-link-runtime -o "$B/StremioOrigin.dbg" "${OBJS[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS -F"$VLC" -framework MobileVLCKit $FW -weak_framework CoreHaptics -lz -liconv -lresolv -lc++ -Wl,-dead_strip -Wl,-rpath,@executable_path/Frameworks
+$CXX $OPT -fobjc-arc -fobjc-link-runtime -o "$B/StremioOrigin.dbg" "${OBJS[@]}" "$NATIVE_OBJ" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS -F"$VLC" -framework MobileVLCKit $FW -weak_framework CoreHaptics -lz -liconv -lresolv -lc++ -L"$SWIFTLIB" -L"$SDK/usr/lib/swift" -lswiftCore -Wl,-dead_strip -Wl,-rpath,/usr/lib/swift -Wl,-rpath,@executable_path/Frameworks
 # the build's id: the program's own UUID (LC_UUID: what atos and dwarfdump --uuid match) over SBBUILDID's dots
 # (core/applog.c), so Share logs, a crash report (X-SB-Build) and its record name the build its addresses belong to
 python3 - "$B/StremioOrigin.dbg" <<'PY'
