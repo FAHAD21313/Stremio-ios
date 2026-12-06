@@ -83,7 +83,16 @@ static void lib_build(void) {
   lcVer = ~0u; lib_colls(); /* (the collections: their own cards) */
 }
 static int lf_pos(int f) { for (int p = 0; p < LNF; p++) if (LF_ORD[p] == f) return p; return 0; }
-static void lib_filter(int a, int b) { (void)b; if (a == L.filter) return; L.swDir = lf_pos(a) > lf_pos(L.filter) ? 1 : -1; /* (from the chip's side as shown) */ L.filter = a; L.v.pos = 0; lib_build(); timer_start(&L.sw, 0.34f); } /* the grid slides in from the chip's side */
+static void lib_filter(int a, int b) {
+  (void)b;
+  if (a == L.filter) return;
+  L.swDir = lf_pos(a) > lf_pos(L.filter) ? 1 : -1;
+  L.filter = a; L.v.pos = 0;
+#ifdef SB_IOS
+  ios_library_scroll_top(0);
+#endif
+  lib_build(); timer_start(&L.sw, 0.34f);
+}
 static void sort_pick(int i) { if (i < 0 || i > 3) return; store_set("libSort", LS_KEY[i]); lib_build(); timer_start(&L.sw, 0.34f); L.swDir = 0; }
 static void sort_act(int a, int b) { (void)a; (void)b; const char *o[4]; for (int i = 0; i < 4; i++) o[i] = T(LS_LB[i]); choices_open(T("Order"), o, 4, lib_sort_key(), sort_pick); }
 static void lib_focus(int a, int i) { (void)a; L.fi = i; if (i >= 0 && i < L.shown.n) { accent_tint_fetch(L.shown.items[i].id, L.shown.items[i].poster, L.shown.items[i].logo); ph_logo_ahead(&L.shown.items[i]); } }
@@ -91,21 +100,24 @@ static void lib_enter(const void *p) { (void)p; bg_clear(); extern int app_enter
 static void lib_tick(float dt) { timer_tick(&L.sw, dt); if (L.lib != lib_version()) lib_build(); else if (L.all) lib_colls(); }
 static void lib_draw(void) {
   if (!L.all || L.lib != lib_version()) lib_build(); /* (drawn before it is entered: a page swiped in shows its titles, not an empty grid that fills on landing) */
+  int native = 0;
 #ifdef SB_IOS
   extern int phGhost;
-  if (!phGhost && ios_library_visible()) return;
+  native = !phGhost && SCR == SCR_LIB && ios_library_visible();
+  if (native) { float pos = ios_library_scroll_position(); L.v = (Scroll){.pos = pos, .max = fmaxf(pos, L.v.max)}; }
 #endif
-  ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1); scroll_tick(&L.v);
+  if (!native) { ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1); scroll_tick(&L.v); }
   float y = INS_T + 200 - L.v.pos; int tb = ph_tablet(); /* (under the header) */
-  float sk = L.sw.on ? ease_apply(EASE_OUT, timer_x(&L.sw)) : 1; gfx_opacity_push(0.2f + 0.8f * sk); gfx_offset_push(110 * L.swDir * (1 - sk), L.swDir ? 0 : 30 * (1 - sk));
-  if (0) {}
-  else if (tb && (!sb_signed_in() || !L.shown.n)) { float cy = y + fmaxf(220, (SB_H - y) * 0.3f); /* a tablet: in the middle, its sign over it */
-    ph_empty(cy, !sb_signed_in() ? "ph_user" : "ph_lib", !sb_signed_in() ? T("Library") : L.nall ? T("Nothing here yet") : T("Your library is empty."), !sb_signed_in() ? T("Sign in to keep your Library and where you stopped, the same as on your TV.") : L.nall ? T("Try another filter") : NULL); y = cy + 330; }
-  else if (!sb_signed_in()) text_draw_wrapped(T("Sign in to keep your Library and where you stopped, the same as on your TV."), PAD, y + 20, SB_W - 2 * PAD, 4, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
-  else if (!L.shown.n) text_draw_wrapped(L.nall ? T("Nothing here yet. Try another filter") : T("Your library is empty."), PAD, y + 20, SB_W - 2 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
-  else y += poster_grid(&L.shown, y, lib_focus, 0, L.fi);
-  gfx_offset_pop(); gfx_opacity_pop();
-  L.v.max = y + L.v.pos - (SB_H - INS_B - BAR_H - ctx_room()) + 30;
+  if (!native) {
+    float sk = L.sw.on ? ease_apply(EASE_OUT, timer_x(&L.sw)) : 1; gfx_opacity_push(0.2f + 0.8f * sk); gfx_offset_push(110 * L.swDir * (1 - sk), L.swDir ? 0 : 30 * (1 - sk));
+    if (tb && (!sb_signed_in() || !L.shown.n)) { float cy = y + fmaxf(220, (SB_H - y) * 0.3f); /* a tablet: in the middle, its sign over it */
+      ph_empty(cy, !sb_signed_in() ? "ph_user" : "ph_lib", !sb_signed_in() ? T("Library") : L.nall ? T("Nothing here yet") : T("Your library is empty."), !sb_signed_in() ? T("Sign in to keep your Library and where you stopped, the same as on your TV.") : L.nall ? T("Try another filter") : NULL); y = cy + 330; }
+    else if (!sb_signed_in()) text_draw_wrapped(T("Sign in to keep your Library and where you stopped, the same as on your TV."), PAD, y + 20, SB_W - 2 * PAD, 4, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
+    else if (!L.shown.n) text_draw_wrapped(L.nall ? T("Nothing here yet. Try another filter") : T("Your library is empty."), PAD, y + 20, SB_W - 2 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
+    else y += poster_grid(&L.shown, y, lib_focus, 0, L.fi);
+    gfx_offset_pop(); gfx_opacity_pop();
+    L.v.max = y + L.v.pos - (SB_H - INS_B - BAR_H - ctx_room()) + 30;
+  }
 /* the header: the name large in the middle, under it a pill with how many and the order (a tap changes the order);
      scrolled, it gathers into a slim bar of glass with the name alone */
   /* a tablet: the name and the pill scroll away with the posters (under the chips, fading), the order comes onto the
@@ -138,14 +150,14 @@ const char *ph_lib_section(int p, int *on, char *count, int cap) { int i = LF_OR
 void ph_lib_section_go(int p) { if (p >= 0 && p < LNF) lib_filter(LF_ORD[p], 0); }
 static int lib_key(int k) { if (k == K_OK && L.fi >= 0 && L.fi < L.shown.n) { app_open_item(&L.shown.items[L.fi]); return 1; } if (k == K_CH_UP) { scroll_top(&L.v);
 #ifdef SB_IOS
-  ios_library_scroll_top();
+  ios_library_scroll_top(1);
 #endif
   return 1; } if (k == K_BACK) { app_go(SCR_HOME, NULL, 1); return 1; } return 0; }
 static const Item *lib_focused(void) { return L.fi >= 0 && L.fi < L.shown.n ? &L.shown.items[L.fi] : NULL; }
 #ifdef SB_IOS
 SBLibraryState sb_library_state(void) {
   int signed_in = sb_signed_in();
-  return (SBLibraryState){library_revision, signed_in ? L.shown.n : 0, lf_pos(L.filter), lib_sort_key(), signed_in};
+  return (SBLibraryState){library_revision, signed_in ? L.shown.n : 0, L.filter};
 }
 static const Item *library_row(unsigned revision, int row) {
   return revision == library_revision && row >= 0 && row < L.shown.n && sb_signed_in() ? &L.shown.items[row] : NULL;
@@ -159,23 +171,7 @@ int sb_library_card(unsigned revision, int row, SBLibraryCard *card, char *poste
   sb_bg_small(item, backdrop, capacity);
   return 1;
 }
-int sb_library_filter_count(void) { return LNF; }
-const char *sb_library_filter_label(int filter, int *count) {
-  if (filter < 0 || filter >= LNF) { *count = 0; return ""; }
-  int key = LF_ORD[filter];
-  *count = L.counts[key];
-  return T(LF_LB[key]);
-}
-const char *sb_library_sort_label(int order) { return order >= 0 && order < 4 ? T(LS_LB[order]) : ""; }
-const char *sb_library_empty(void) {
-  if (!sb_signed_in()) return T("Sign in to keep your Library and where you stopped, the same as on your TV.");
-  return T(L.nall ? "Nothing here yet. Try another filter" : "Your library is empty.");
-}
 uint32_t sb_library_accent(void) { return ACC2; }
-void sb_library_filter(int filter) {
-  if (SCR == SCR_LIB && filter >= 0 && filter < LNF) ph_lib_section_go(filter);
-}
-void sb_library_sort(int order) { if (SCR == SCR_LIB) sort_pick(order); }
 void sb_library_open(unsigned revision, int row, int menu, float x, float y, float width, float height) {
   const Item *item = library_row(revision, row);
   if (SCR != SCR_LIB || !item || app_overlay) return;

@@ -5,8 +5,13 @@
 
 typedef struct {
   unsigned revision;
-  int count, filter, sort, signed_in;
+  int count, filter;
 } SBLibraryState;
+
+typedef struct {
+  float top, bottom, top_inset, margin, gap;
+  int columns, tablet;
+} SBLibraryLayout;
 
 typedef struct {
   const char *title;
@@ -18,15 +23,9 @@ typedef struct {
    The returned strings are borrowed during the call into Swift. */
 SBLibraryState sb_library_state(void);
 int sb_library_card(unsigned revision, int row, SBLibraryCard *card, char *poster, char *backdrop, size_t capacity);
-int sb_library_filter_count(void);
-const char *sb_library_filter_label(int filter, int *count);
-const char *sb_library_sort_label(int order);
-const char *sb_library_empty(void);
 const char *T(const char *key);
 int i18n_rtl(void);
 uint32_t sb_library_accent(void);
-void sb_library_filter(int filter);
-void sb_library_sort(int order);
 void sb_library_open(unsigned revision, int row, int menu, float x, float y, float width, float height);
 void sb_library_swipe(int delta);
 void sb_library_activity(void);
@@ -37,8 +36,9 @@ void sb_library_artwork_cache(const char *url, const unsigned char *bytes, size_
 
 void ios_library_update(int foreground);
 int ios_library_visible(void);
-void ios_library_scroll_top(void);
+float ios_library_scroll_position(void);
+void ios_library_scroll_top(int animated);
 int app_allows_native_library(void);
-int phone_library_band(float *start, float *end);
+int phone_library_layout(SBLibraryLayout *layout);
 
 #endif

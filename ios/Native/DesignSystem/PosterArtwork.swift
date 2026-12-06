@@ -2,9 +2,7 @@ import ImageIO
 import UIKit
 
 enum NativeStyle {
-    static let page = UIColor(red: 12 / 255, green: 11 / 255, blue: 17 / 255, alpha: 1)
     static let surface = UIColor(red: 34 / 255, green: 31 / 255, blue: 45 / 255, alpha: 1)
-    static let spacing: CGFloat = 10
 
     static func color(_ rgb: UInt32) -> UIColor {
         UIColor(red: CGFloat((rgb >> 16) & 255) / 255,

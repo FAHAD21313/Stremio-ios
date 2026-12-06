@@ -424,6 +424,10 @@ static float top_room(void) { if (!ph_tablet() || SCR == SCR_LOGIN || !app_splas
    tint, a bright rim, light from the top and a soft shadow, so what scrolls under the bar shows through it. */
 static int needGm; /* the next grab is for liquid glass (the bar, a bubble): its sharp backdrop too (full size, heavy: only then) */
 static GLuint grabTex, picTex; static int grabW, grabH; static GfxTarget gmA[2], gmS[2], *gm = gmA; static int gmOk; /* gm: the page under the bar lightly blurred (the liquid glass's backdrop, 6 px) */ /* picTex: the player's glass (glassOk 2) */ static GfxTarget gbA[2], gbP[2], gbS[2], *gb = gbA; static float sgTop, sgH, sgY = -1; static double sgAt = -9; static int sgOk; /* gbS: the page under a sheet at rest, blurred and kept (as Settings' gbP) */ static float pgTop, pgH; static double pgAt = -9; static int pgOk; /* gbP: the page under Settings' cards, blurred and kept (gb points at it while it is made) */ static float glassTop, glassH; static int glassOk;
+#ifdef SB_IOS
+static int settingsTopGlassFrame = -1;
+static int pgSettings;
+#endif
 static void glass_band(float top, float bottom);
 static void glass_grab(float top) { int c = colOn; col_off(); glass_band(top, SB_H); if (c) col_on(); } /* (the whole screen, a column on or not) */
 /* the page under a sheet, blurred for its card: fresh while the sheet moves (rising, pulled, going); at rest kept and
@@ -449,8 +453,17 @@ static void glass_band_(float top, float bottom) {
     if (st && SW > 0 && SH > 0) { srcTex = st; su1 = (float)W / SW; sv0 = (float)(Y + H) / SH; sv1 = (float)Y / SH; } }
   if (!srcTex) {
 #endif
-  if (!grabTex || grabW != W || grabH != H) { if (grabTex) gfx_tex_free(grabTex); unsigned char *z = calloc((size_t)W * H, 4); grabTex = gfx_tex_create(z, W, H, 4, 1); free(z); grabW = W; grabH = H; }
+  int fitHeight = grabH == H;
+#ifdef SB_IOS
+  /* Settings alternates full-page and strip copies. Keep storage for the largest copy while there. */
+  if (SCR == SCR_SET) fitHeight = grabH >= H;
+#endif
+  if (!grabTex || grabW != W || !fitHeight) {
+    if (grabTex) gfx_tex_free(grabTex);
+    grabTex = gfx_tex_create(NULL, W, H, 4, 1); grabW = W; grabH = H;
+  }
   glBindTexture(GL_TEXTURE_2D, grabTex); glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, Y, W, H); gfx_invalidate_state(); srcTex = grabTex;
+  sv0 = (float)H / grabH;
 #ifdef SB_IOS
   }
 #endif
@@ -602,12 +615,26 @@ void ph_glass_grab(void) { glass_grab(0); }
    times a second, not every frame (a copy of the screen and six blur passes, ~6 ms: Settings ran at 30 a second).
    fresh: something under the cards moves now (a page sliding in or out): blurred this frame */
 void ph_glass_grab_page(int fresh) { extern int gfx_in_target(void); if (phGhost || gfx_in_target()) return; double now = app_now();
-  if (fresh || !pgOk || now - pgAt > 0.12 || pgH != SB_H) { gb = gbP; glass_grab(0); gb = gbA; pgOk = glassOk == 1; pgAt = now; pgTop = glassTop; pgH = glassH; }
+  int refresh = fresh || !pgOk || now - pgAt > 0.12 || pgH != SB_H;
+#ifdef SB_IOS
+  static int moving, previousFrame = -2;
+  static float width, scale;
+  /* Capture the first and last frame of a transition. Limit intervening backdrop refreshes independently of UI drawing. */
+  refresh = !pgOk || !pgSettings || previousFrame < frameNo - 1 || width != SB_W || pgH != SB_H ||
+      scale != gfx_scale() || fresh != moving || now - pgAt >= (fresh ? 1.0 / 30 : 0.12);
+  moving = fresh; previousFrame = frameNo; width = SB_W; scale = gfx_scale(); pgSettings = 1;
+#endif
+  if (refresh) { gb = gbP; glass_grab(0); gb = gbA; pgOk = glassOk == 1; pgAt = now; pgTop = glassTop; pgH = glassH; }
   if (pgOk) { glassTop = pgTop; glassH = pgH; glassOk = 3; } }
 /* the page under a menu that opened over it: blurred while it opens, then kept as it was (refreshed under a still
    menu, what moved behind showed through the frost as a flicker) */
 void ph_glass_grab_still(int fresh) { extern int gfx_in_target(void); if (phGhost || gfx_in_target()) return;
-  if (fresh || !pgOk || pgH != SB_H) { gb = gbP; glass_grab(0); gb = gbA; pgOk = glassOk == 1; pgAt = app_now(); pgTop = glassTop; pgH = glassH; }
+  if (fresh || !pgOk || pgH != SB_H) {
+#ifdef SB_IOS
+    pgSettings = 0;
+#endif
+    gb = gbP; glass_grab(0); gb = gbA; pgOk = glassOk == 1; pgAt = app_now(); pgTop = glassTop; pgH = glassH;
+  }
   if (pgOk) { glassTop = pgTop; glassH = pgH; glassOk = 3; } }
 /* a hold that opened something under the finger: that finger's lift picks nothing there (only a new touch does) */
 static double holdPress = -1;
@@ -728,13 +755,15 @@ static void bar_draw_in(void);
 int cast_mini_want(void);
 float phMiniH; static Tween miniT; /* the cast mini player: there while a title plays on the TV, on every page but Settings */
 #ifdef SB_IOS
-int phone_library_band(float *start, float *end) {
+int phone_library_layout(SBLibraryLayout *layout) {
   if (sideOpen || sideA.v > 0.005f || qpOpen || qpA.v > 0.005f ||
-      sheetShown || ph_sheet_on() || tabGoing || F.drag == 8) return 0;
+      sheetShown || ph_sheet_on() || tabGoing || F.drag == 8 || SB_W <= 0 || SB_H <= 0) return 0;
+  int tablet = ph_tablet();
   float mini = cast_mini_want() ? 118 : phMiniH;
-  *start = (insT0 + (ph_tablet() ? TB_ROOM + mini : 4)) / SB_H;
-  *end = (SB_H - INS_B - (ph_tablet() ? 0 : 124 + mini)) / SB_H;
-  return *end > *start;
+  float top = tablet ? fmaxf(INS_T, insT0 + TB_ROOM + mini + 86) : INS_T;
+  float bottom = tablet ? SB_H - INS_B : bar_cy() - 44 - 8 - mini - (cx_beside(&CX) ? 0 : 96);
+  *layout = (SBLibraryLayout){top / SB_H, bottom / SB_H, 200 / SB_H, PAD / SB_W, 14 / SB_W, ph_grid_cols(), tablet};
+  return bottom > top + 200;
 }
 void sb_library_swipe(int delta) {
   if (SCR == SCR_LIB && !app_overlay && delta) tab_act(delta < 0 ? 0 : 2, 0);
@@ -756,14 +785,18 @@ static void bar_draw_in(void) {
   { int mw = cast_mini_want() && SCR != SCR_SET && !ph_search_on(); /* (not in Settings, not while searching: the bar is the search field then) */ tween_to(&miniT, mw, 0.32f, EASE_WEB); tween_tick(&miniT, phDt); phMiniH = 118 * miniT.v; }
   float rowR = CX.seen && CX.n && CX.show.to > 0.5f && !cx_beside(&CX) ? 24 + 72 : 0, miniY = tb ? cy + r + 12 : cy - r - 12 - 106; /* (the mini player: right over the bar; the page's row of choices over it; a tablet: under them) */
   if (tb) { barTop = 0; barBot = cy + r + rowR + phMiniH + 8; } else { barTop = cy - r - rowR - phMiniH - 8; barBot = 1e9f; } /* the bar, its row of choices and the mini player: what is under them is never pressed */
+  float bandEnd = flyT.on ? SB_H : cy + r + 14 + 72 + phMiniH + 24;
 #ifdef SB_IOS
-  if (SCR == SCR_LIB && ios_library_visible()) {
+  if (SCR == SCR_SET && tb && !flyT.on && settingsTopGlassFrame == frameNo &&
+      glassOk == 1 && gmOk && glassTop == 0 && glassH >= bandEnd) {
+    /* The Settings title already captured the backdrop of the entire iPad bar in this frame. */
+  } else if (SCR == SCR_LIB && ios_library_visible()) {
     /* The UIKit grid sits beside the bar. There are no Library pixels underneath it to blur. */
     glassOk = gmOk = needGm = 0;
   } else
 #endif
   {
-  needGm = 1; if (tb) glass_band(0, flyT.on ? SB_H : cy + r + 14 + 72 + phMiniH + 24); else glass_grab(flyT.on ? 0 : cy - r - 24 - 72 - phMiniH - 24); /* the page under the bar and its row of choices, before anything is drawn over it (a bubble flying: the whole page, for its glass all the way) */
+  needGm = 1; if (tb) glass_band(0, bandEnd); else glass_grab(flyT.on ? 0 : cy - r - 24 - 72 - phMiniH - 24); /* the page under the bar and its row of choices, before anything is drawn over it (a bubble flying: the whole page, for its glass all the way) */
   }
   { void pplat_tilt(float *x, float *y); float tx, ty; pplat_tilt(&tx, &ty); static float lx, ly; float wx = tx * 35, wy = ty * 35; lx += (wx - lx) * clampf(phDt * 6, 0, 1); ly += (wy - ly) * clampf(phDt * 6, 0, 1); gfx_liquid_light(lx, ly); } /* the light moves as the phone tilts */
   if (tb) { float hb = fmaxf(cy + r + rowR + phMiniH, INS_T - 10); gfx_rrect_v(0, 0, SB_W, hb, 0, col_alpha(PAGE | 0xff000000u, 0.6f), col_alpha(PAGE | 0xff000000u, 0.38f)); gfx_rrect_v(0, hb, SB_W, 64, 0, col_alpha(PAGE | 0xff000000u, 0.38f), col_alpha(PAGE | 0xff000000u, 0)); } /* (a tablet: the shade reaches under its row of choices and the mini player too, as iPadOS's scroll edge: posters and words no longer show sharp between the pills) */ else gfx_rrect_v(0, cy - 40, SB_W, SB_H - cy + 40, 0, col_alpha(PAGE | 0xff000000u, 0), col_alpha(PAGE | 0xff000000u, 0.5f)); /* a little shade under the bar (over it at the top) */
@@ -925,13 +958,19 @@ void ph_mark_toast(int was, int now) { extern const char *taste_mark_name(int m)
 int ph_island_pages(void) { return 0; } /* (the user, 2026-11-24: only films' and shows' titles go in the island; Library, Downloads, Settings and the other pages keep their pill under it) */
 int ph_island_title(void) { return pplat_top_island() && SB_H > SB_W && !ph_tablet(); } /* the page's name held by the Dynamic Island (upright iPhone with one); a notch or none: the glass pill */ /* the phone has a Dynamic Island (iOS answers; elsewhere: no) */
 void phone_top_glass(float h, float k) {
-  /* an iPhone with a Dynamic Island: nothing on top, the page runs up under it (the user's call, 2026-11-19); only what is
-     under the top is grabbed, for the names' pills. Elsewhere (2026-11-20, the user's later call): no blur on top either, a faint shade behind the clock */
-  if (pplat_top_island()) { if (k > 0.01f) { needGm = 1; gmLight = 1; int c = colOn; col_off(); glass_band(0, h + 104); if (c) col_on(); } return; }
-  /* no blur drawn on top (the user's call, 2026-11-20): only the page under the top's pills grabbed, for their liquid
-     glass, and a faint shade behind the clock so it reads on any picture */
-  if (k <= 0.01f) return; needGm = 1; gmLight = 1; { int c = colOn; col_off(); glass_band(0, h + 104); if (c) col_on(); } /* (a pane: the whole screen's band, as its glass reads it) */ /* (the strip only as tall as the pills reach; its sharp backdrop light: half the pixels, two passes (the bar's full one here cost 5-8 frames a second)) */
-  gfx_rrect_v(0, 0, SB_W, INS_T + 30, 0, BLACK_A((int)(60 * k)), BLACK_A(0)); }
+  if (k <= 0.01f) return;
+  extern int gfx_in_target(void);
+  if (!phGhost && !gfx_in_target()) {
+    needGm = gmLight = 1;
+    int c = colOn; col_off(); glass_band(0, fminf(h + 104, SB_H)); if (c) col_on();
+    needGm = gmLight = 0;
+#ifdef SB_IOS
+    if (SCR == SCR_SET && ph_tablet() && glassOk == 1 && gmOk) settingsTopGlassFrame = frameNo;
+#endif
+  }
+  /* A Dynamic Island leaves the page visible all the way to the top. */
+  if (!pplat_top_island()) gfx_rrect_v(0, 0, SB_W, INS_T + 30, 0, BLACK_A((int)(60 * k)), BLACK_A(0));
+}
 
 /* ---- a mouse or a trackpad: the pointer (an iPad with a Magic Keyboard or a mouse, an iPhone with one, the Mac
    preview). Over a page it lights what it is over (a lift and a little light, never a glow: ph_hover); a click is a

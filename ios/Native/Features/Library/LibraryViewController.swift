@@ -2,6 +2,15 @@ import UIKit
 
 private func libraryText(_ key: String) -> String { String(cString: T(key)) }
 
+private final class LibraryViewport: UIView {
+    var controlsHeight: CGFloat = 0
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        // The shared title and order button underneath this transparent area get the touch.
+        point.y >= controlsHeight && super.point(inside: point, with: event)
+    }
+}
+
 private final class PosterGridLayout: UICollectionViewFlowLayout {
     override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
 
@@ -12,78 +21,40 @@ private final class PosterGridLayout: UICollectionViewFlowLayout {
 
 @MainActor
 private final class LibraryViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
-    private let titleLabel = UILabel()
-    private let filterButton = UIButton(type: .system)
-    private let sortButton = UIButton(type: .system)
-    private let emptyLabel = UILabel()
-    private let grid = UICollectionView(frame: .zero, collectionViewLayout: PosterGridLayout())
+    private let viewport = LibraryViewport()
+    private let viewportMask = UIView()
+    private let layout = PosterGridLayout()
+    private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
     private let artwork = PosterArtwork()
     private var state = SBLibraryState()
     private var loaded = false
     private var needsArtworkRefresh = false
     private var accent: UInt32 = 0
     private var rtl = false
+    private var tablet = false
+    private var columns = 1
     private var refreshBadgesAt: CFTimeInterval = 0
     private var posterURL = [CChar](repeating: 0, count: 1200)
     private var backdropURL = [CChar](repeating: 0, count: 1200)
 
+    override func loadView() { view = viewport }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = NativeStyle.page
         view.overrideUserInterfaceStyle = .dark
-        view.layoutMargins = UIEdgeInsets(top: 10, left: 16, bottom: 0, right: 16)
-
-        titleLabel.text = libraryText("Library")
-        titleLabel.font = .preferredFont(forTextStyle: .largeTitle)
-        titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.numberOfLines = 0
-        titleLabel.accessibilityTraits.insert(.header)
-
-        for button in [filterButton, sortButton] {
-            button.configuration = .tinted()
-            button.showsMenuAsPrimaryAction = true
-            button.configuration?.titleLineBreakMode = .byTruncatingTail
-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        }
-        sortButton.accessibilityLabel = libraryText("Order")
-        sortButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let controls = UIStackView(arrangedSubviews: [filterButton, sortButton])
-        controls.spacing = NativeStyle.spacing
-        let header = UIStackView(arrangedSubviews: [titleLabel, controls])
-        header.axis = .vertical
-        header.spacing = NativeStyle.spacing
-
-        emptyLabel.font = .preferredFont(forTextStyle: .body)
-        emptyLabel.adjustsFontForContentSizeCategory = true
-        emptyLabel.numberOfLines = 0
-        emptyLabel.textAlignment = .center
-        emptyLabel.textColor = .secondaryLabel
-
-        grid.backgroundColor = NativeStyle.page
+        viewport.isOpaque = false
+        viewportMask.backgroundColor = .black
+        grid.backgroundColor = .clear
+        grid.isOpaque = false
         grid.alwaysBounceVertical = true
         grid.contentInsetAdjustmentBehavior = .never
         grid.allowsFocus = true
         grid.dataSource = self
         grid.delegate = self
         grid.register(PosterCell.self, forCellWithReuseIdentifier: PosterCell.identifier)
-
-        for child in [header, grid, emptyLabel] as [UIView] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(child)
-        }
-        let margins = view.layoutMarginsGuide
-        NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: margins.topAnchor),
-            header.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
-            grid.topAnchor.constraint(equalTo: header.bottomAnchor, constant: NativeStyle.spacing),
-            grid.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
-            grid.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
-            grid.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: grid.centerYAnchor),
-            emptyLabel.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
-            emptyLabel.trailingAnchor.constraint(equalTo: margins.trailingAnchor)
-        ])
+        grid.frame = view.bounds
+        grid.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(grid)
         let swipe = UIPanGestureRecognizer(target: self, action: #selector(swipe(_:)))
         swipe.delegate = self
         grid.addGestureRecognizer(swipe)
@@ -104,11 +75,31 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
         artwork.clear()
     }
 
-    func refresh() {
+    func refresh(_ geometry: SBLibraryLayout) {
+        let top = view.bounds.height * CGFloat(geometry.top_inset) / CGFloat(geometry.bottom - geometry.top)
+        let margin = view.bounds.width * CGFloat(geometry.margin)
+        let gap = view.bounds.width * CGFloat(geometry.gap)
+        let nextColumns = max(1, Int(geometry.columns))
+        if layout.sectionInset.left != margin || layout.minimumInteritemSpacing != gap || columns != nextColumns {
+            columns = nextColumns
+            layout.minimumInteritemSpacing = gap
+            layout.minimumLineSpacing = gap
+            layout.sectionInset = UIEdgeInsets(top: 0, left: margin, bottom: 0, right: margin)
+            layout.invalidateLayout()
+        }
+        tablet = geometry.tablet != 0
+        let inset = UIEdgeInsets(top: top, left: 0, bottom: gap + top * 0.15, right: 0)
+        if abs(inset.top - grid.contentInset.top) > 0.25 || inset.bottom != grid.contentInset.bottom {
+            let position = scrollPosition
+            grid.contentInset = inset
+            grid.setContentOffset(CGPoint(x: 0, y: CGFloat(position) * top / 200 - top), animated: false)
+        }
+        alignViewport()
+
         let next = sb_library_state()
         let nextAccent = sb_library_accent()
         let nextRTL = i18n_rtl() != 0
-        if !loaded || needsArtworkRefresh || next.revision != state.revision || next.signed_in != state.signed_in ||
+        if !loaded || needsArtworkRefresh || next.revision != state.revision || next.count != state.count ||
             nextAccent != accent || nextRTL != rtl {
             let filterChanged = next.filter != state.filter
             state = next
@@ -116,7 +107,8 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
             rtl = nextRTL
             loaded = true
             needsArtworkRefresh = false
-            refreshHeader()
+            view.tintColor = NativeStyle.color(accent)
+            view.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
             grid.reloadData()
             if filterChanged { scrollToTop(animated: false) }
         } else if CACurrentMediaTime() >= refreshBadgesAt {
@@ -129,34 +121,33 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
         }
     }
 
-    private func refreshHeader() {
-        view.tintColor = NativeStyle.color(accent)
-        view.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
-        let sections = (0..<sb_library_filter_count()).map { index -> UIAction in
-            var count: Int32 = 0
-            let name = String(cString: sb_library_filter_label(index, &count))
-            let label = "\(name) · \(count)"
-            if index == state.filter {
-                filterButton.configuration?.title = label
-            }
-            return UIAction(title: label, state: index == state.filter ? .on : .off) { _ in sb_library_filter(index) }
-        }
-        filterButton.menu = UIMenu(children: sections)
-        let orders = (0..<Int32(4)).map { index -> UIAction in
-            let name = String(cString: sb_library_sort_label(index))
-            if index == state.sort {
-                sortButton.configuration?.title = name
-                sortButton.accessibilityValue = name
-            }
-            return UIAction(title: name, state: index == state.sort ? .on : .off) { _ in sb_library_sort(index) }
-        }
-        sortButton.menu = UIMenu(children: orders)
-        emptyLabel.text = String(cString: sb_library_empty())
-        emptyLabel.isHidden = state.count != 0
+    var scrollPosition: Float {
+        let top = grid.contentInset.top
+        guard top > 0 else { return 0 }
+        let offset = grid.contentOffset.y + top
+        let range = max(0, grid.contentSize.height + grid.contentInset.bottom + top - grid.bounds.height)
+        return Float(min(max(0, offset), range) * 200 / top)
     }
 
-    func scrollToTop(animated: Bool = true) {
-        grid.setContentOffset(.zero, animated: animated && !UIAccessibility.isReduceMotionEnabled)
+    private func alignViewport() {
+        let top = grid.contentInset.top
+        if tablet {
+            if viewport.mask != nil { viewport.mask = nil }
+            viewport.controlsHeight = max(0, -grid.contentOffset.y)
+            return
+        }
+        // Follow the same collapse as the shared phone header so scrolling posters stay below its controls.
+        let progress: CGFloat = min(CGFloat(scrollPosition) / 140, 1)
+        let eased = progress * progress * (3 - 2 * progress)
+        let height = top * (190 - 100 * eased) / 200
+        viewport.controlsHeight = height
+        let region = CGRect(x: 0, y: height, width: viewport.bounds.width, height: max(0, viewport.bounds.height - height))
+        if viewportMask.frame != region { viewportMask.frame = region }
+        if viewport.mask == nil { viewport.mask = viewportMask }
+    }
+
+    func scrollToTop(animated: Bool) {
+        grid.setContentOffset(CGPoint(x: 0, y: -grid.contentInset.top), animated: animated && !UIAccessibility.isReduceMotionEnabled)
     }
 
     func pauseArtwork() {
@@ -176,6 +167,7 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { sb_library_activity() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { alignViewport() }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         Int(state.count)
@@ -239,10 +231,11 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
 
     private func cellSize(in collectionView: UICollectionView) -> CGSize {
         let width = collectionView.bounds.width
-        let ideal: CGFloat = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 152 : 108
-        let columns = max(1, Int((width + NativeStyle.spacing) / (ideal + NativeStyle.spacing)))
-        let side = max(1, floor((width - CGFloat(columns - 1) * NativeStyle.spacing) / CGFloat(columns)))
-        return CGSize(width: side, height: floor(side * 1.5))
+        let available = width - layout.sectionInset.left - layout.sectionInset.right
+        let widthPerColumn = (available - CGFloat(columns - 1) * layout.minimumInteritemSpacing) / CGFloat(columns)
+        let scale = max(1, traitCollection.displayScale)
+        let side = max(1, floor(widthPerColumn * scale) / scale)
+        return CGSize(width: side, height: side * 1.5)
     }
 
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
@@ -264,13 +257,18 @@ func createLibrary() -> UnsafeMutableRawPointer {
 }
 
 @MainActor @_cdecl("sb_native_library_refresh")
-func refreshLibrary(_ address: UnsafeMutableRawPointer) {
-    Unmanaged<LibraryViewController>.fromOpaque(address).takeUnretainedValue().refresh()
+func refreshLibrary(_ address: UnsafeMutableRawPointer, _ geometry: UnsafeRawPointer) {
+    Unmanaged<LibraryViewController>.fromOpaque(address).takeUnretainedValue().refresh(geometry.load(as: SBLibraryLayout.self))
 }
 
 @MainActor @_cdecl("sb_native_library_top")
-func scrollLibraryToTop(_ address: UnsafeMutableRawPointer) {
-    Unmanaged<LibraryViewController>.fromOpaque(address).takeUnretainedValue().scrollToTop()
+func scrollLibraryToTop(_ address: UnsafeMutableRawPointer, _ animated: Int32) {
+    Unmanaged<LibraryViewController>.fromOpaque(address).takeUnretainedValue().scrollToTop(animated: animated != 0)
+}
+
+@MainActor @_cdecl("sb_native_library_position")
+func libraryScrollPosition(_ address: UnsafeMutableRawPointer) -> Float {
+    Unmanaged<LibraryViewController>.fromOpaque(address).takeUnretainedValue().scrollPosition
 }
 
 @MainActor @_cdecl("sb_native_library_pause")
