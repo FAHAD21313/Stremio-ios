@@ -110,7 +110,8 @@ jobs:
           for file in StremioOrigin Info.plist assets/cacert.pem Frameworks/MobileVLCKit.framework/MobileVLCKit Frameworks/sbengine.framework/sbengine; do
             grep -Fxq "Payload/StremioOrigin.app/$file" "$RUNNER_TEMP/reference-ipa-files.txt"
           done
-          shasum -a 256 dist/*.ipa > dist/SHA256SUMS
+          (cd dist && shasum -a 256 ./*.ipa > SHA256SUMS)
+          cp "$RUNNER_TEMP/ios-toolchain.txt" build/ios/ios-toolchain.txt
           {
             echo '### Build and packaging checks passed'
             echo 'Artifacts are unsigned device IPAs. Installation, functional parity and Instruments measurements require physical devices.'
@@ -122,9 +123,15 @@ jobs:
           path: |
             dist/*.ipa
             dist/SHA256SUMS
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-build-diagnostics-${{ github.sha }}
+          path: |
             build/ios/StremioOrigin.dSYM
+            build/ios/ios-toolchain.txt
             build/ios-probe/dependencies.txt
-            ${{ runner.temp }}/ios-toolchain.txt
           if-no-files-found: error
 
   nightly:
@@ -138,12 +145,13 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           name: ios-ipa-${{ github.sha }}
+          path: dist
       - name: Publish the installable app and its checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          shasum -a 256 -c dist/SHA256SUMS
+          (cd dist && shasum -a 256 -c SHA256SUMS)
           reference=(dist/stremio-origin-ios-*.ipa)
           test "${#reference[@]}" -eq 1
           test -s "${reference[0]}"
