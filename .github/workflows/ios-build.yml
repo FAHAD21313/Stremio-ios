@@ -53,7 +53,7 @@ jobs:
 
       - name: Restore iOS dependencies
         id: dependencies
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
             ${{ runner.temp }}/ios-origin/ios/deps
@@ -65,8 +65,31 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios
+          CARGO="$(rustup which cargo)"
+          RUSTC="$(rustup which rustc)"
+          export CARGO RUSTC
+          "$CARGO" --version
           bash tools/ios/prepare-ci-deps.sh
           bash tools/ios/build-deps.sh sdl mbedtls curl engine dl dovi prev
+
+      - name: Verify dependency outputs
+        run: |
+          set -euo pipefail
+          for file in libSDL2.a libcurl.a libmbedtls.a libsbdl.a libsbprev.a libsbdovi.a sbengine.framework/sbengine; do
+            if [[ ! -s "$ORIGIN_BUILD/ios/deps/lib/$file" ]]; then
+              echo "Missing or empty iOS dependency: $file" >&2
+              exit 1
+            fi
+          done
+
+      - name: Cache verified iOS dependencies
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ${{ runner.temp }}/ios-origin/ios/deps
+            ${{ runner.temp }}/ios-origin/ios/vlckit
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
 
       - name: Restore compiled third-party app libraries
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
@@ -77,9 +100,6 @@ jobs:
       - name: Build both iOS IPAs and check packaging
         run: |
           set -euo pipefail
-          for file in libSDL2.a libcurl.a libmbedtls.a libsbdl.a libsbprev.a libsbdovi.a sbengine.framework/sbengine; do
-            test -s "$ORIGIN_BUILD/ios/deps/lib/$file"
-          done
           bash tools/ios/build-native-probe.sh
           bash tools/ios/build.sh
           bash tools/ios/ipa.sh
