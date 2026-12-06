@@ -1,6 +1,8 @@
 #include <ctype.h>
-#include "platform/plat.h"
+#include <inttypes.h>
+#include "platform/service.h"
 #include "core/net.h"
+#include "core/service_clock.h"
 #include "core/update.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -10,7 +12,6 @@
 #include <time.h>
 #include <pthread.h>
 #include <curl/curl.h>
-#include <SDL2/SDL.h>
 #ifndef SB_MAC
 #include <dlfcn.h>
 #endif
@@ -123,7 +124,7 @@ static int url_host(const char *url, char *host, size_t cap, int *port) { /* sch
   memcpy(host, p, hl); host[hl] = 0; *port = col ? atoi(col + 1) : https ? 443 : 80; return 1;
 }
 static int dns_a(const char *host, char *ip, size_t cap, int *ttl) { /* one A question, UDP, 1.5 s */
-  unsigned char q[300]; size_t k = 0; unsigned id = (unsigned)SDL_GetTicks() & 0xffff;
+  unsigned char q[300]; size_t k = 0; unsigned id = service_clock_ms() & 0xffff;
   q[k++] = id >> 8; q[k++] = id & 255; q[k++] = 1; q[k++] = 0; q[k++] = 0; q[k++] = 1; for (int i = 0; i < 6; i++) q[k++] = 0; /* recursion desired, one question */
   for (const char *l = host; *l; ) { const char *d = strchr(l, '.'); size_t n = d ? (size_t)(d - l) : strlen(l); if (!n || n > 63 || k + n + 6 > sizeof q) return 0; q[k++] = (unsigned char)n; memcpy(q + k, l, n); k += n; l += n; if (*l == '.') l++; }
   q[k++] = 0; q[k++] = 0; q[k++] = 1; q[k++] = 0; q[k++] = 1;
@@ -143,13 +144,13 @@ static int dns_a(const char *host, char *ip, size_t cap, int *ttl) { /* one A qu
   return 0;
 }
 static pthread_mutex_t tsMu = PTHREAD_MUTEX_INITIALIZER;
-static struct { char host[256], ip[16]; Uint32 until; int ok; } tsCache[8]; static int tsAt;
+static struct { char host[256], ip[16]; uint64_t until; int ok; } tsCache[8]; static int tsAt;
 static struct curl_slist *ts_pin(CURL *c, const char *url) { /* (the list is freed by the caller after the request) */
   char host[256], ip[16] = ""; int port, ttl = 60; if (!url_host(url, host, sizeof host, &port) || !ts_name(host)) return NULL;
-  Uint32 now = SDL_GetTicks(); int ok = -1;
+  uint64_t now = service_clock_ms(); int ok = -1;
   pthread_mutex_lock(&tsMu); for (int i = 0; i < 8; i++) if (tsCache[i].until > now && !strcasecmp(tsCache[i].host, host)) { ok = tsCache[i].ok; snprintf(ip, sizeof ip, "%s", tsCache[i].ip); } pthread_mutex_unlock(&tsMu);
   if (ok < 0) { ok = dns_a(host, ip, sizeof ip, &ttl); if (ttl < 60) ttl = 60;
-    pthread_mutex_lock(&tsMu); int i = tsAt; tsAt = (tsAt + 1) % 8; snprintf(tsCache[i].host, sizeof tsCache[i].host, "%s", host); snprintf(tsCache[i].ip, sizeof tsCache[i].ip, "%s", ip); tsCache[i].ok = ok; tsCache[i].until = now + (Uint32)(ok ? ttl : 30) * 1000; pthread_mutex_unlock(&tsMu);
+    pthread_mutex_lock(&tsMu); int i = tsAt; tsAt = (tsAt + 1) % 8; snprintf(tsCache[i].host, sizeof tsCache[i].host, "%s", host); snprintf(tsCache[i].ip, sizeof tsCache[i].ip, "%s", ip); tsCache[i].ok = ok; tsCache[i].until = now + (uint64_t)(ok ? ttl : 30) * 1000; pthread_mutex_unlock(&tsMu);
     fprintf(stderr, ok ? "[net] a .ts.net address found through Tailscale's resolver\n" : "[net] a .ts.net address: Tailscale's resolver didn't answer (Tailscale not running on this TV?)\n"); } /* (the name and its address stay out of the logs) */
   if (!ok) return NULL;
   char e[300]; snprintf(e, sizeof e, "%s:%d:%s", host, port, ip); struct curl_slist *l = f_slist_append(NULL, e); if (l) f_easy_setopt(c, CURLOPT_RESOLVE, l); return l;
@@ -366,9 +367,9 @@ void net_pump(void) {
   while (rev) {
     Req *r = rev; rev = r->next;
     curBody = r->body; curJson = r->json; r->json = NULL;
-    { static int slowLog = -1; if (slowLog < 0) slowLog = getenv("SB_SLOWLOG") != NULL; Uint32 tc0 = slowLog ? SDL_GetTicks() : 0;
+    { static int slowLog = -1; if (slowLog < 0) slowLog = getenv("SB_SLOWLOG") != NULL; uint64_t tc0 = slowLog ? service_clock_ms() : 0;
       if (r->cb) { if (r->cancelled) r->cb(-1, NULL, 0, r->ud); else r->cb(r->status, r->body ? r->body : (const unsigned char *)"", r->len, r->ud); }
-      if (slowLog && SDL_GetTicks() - tc0 > 6) fprintf(stderr, "[netcb] %u ms for %.120s (%zu bytes)\n", SDL_GetTicks() - tc0, r->url, r->len); } /* development: which answers cost a frame */
+      if (slowLog && service_clock_ms() - tc0 > 6) fprintf(stderr, "[netcb] %" PRIu64 " ms for %.120s (%zu bytes)\n", service_clock_ms() - tc0, r->url, r->len); } /* development: which answers cost a frame */
     if (curJson) net_json_free(curJson); curJson = NULL; curBody = NULL; /* the callback did not want the tree */
     pthread_mutex_lock(&mu); npending--; pthread_mutex_unlock(&mu);
     free(r->url); free(r->hdr); free(r->post); free(r->ctype); free(r->method); free(r->body); free(r);

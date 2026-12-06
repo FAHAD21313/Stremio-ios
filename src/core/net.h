@@ -1,5 +1,5 @@
-/* HTTP for the app: requests run on worker threads (libcurl), answers are handed back on the
-   main thread from net_pump(), so screens never touch a lock. On the TV libcurl is the system
+/* HTTP for the app: requests run on worker threads (libcurl), answers are delivered by
+   net_pump() on its single owning executor (the main thread in the legacy app). On the TV libcurl is the system
    one, opened at run time (it keeps the binary free of a hard dependency on one soname). */
 #ifndef SB_NET_H
 #define SB_NET_H

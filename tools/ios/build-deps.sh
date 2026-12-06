@@ -73,7 +73,7 @@ if want dl && todo "$D/lib/libsbdl.a"; then echo "== the downloader (ios)"   # G
   rm -f "$D/lib/libsbdl.h"; fi
 
 if want dovi && todo "$D/lib/libsbdovi.a"; then echo "== Dolby Vision 7 -> 8.1 (ios)"   # tools/dovi (libdovi, MIT): Rust's aarch64-apple-ios target (rustup target add aarch64-apple-ios)
-  (cd "$ROOT/tools/dovi" && RUSTFLAGS="--remap-path-prefix=$HOME=/src --remap-path-prefix=$ROOT=/app" SDKROOT="$SDK" IPHONEOS_DEPLOYMENT_TARGET=13.0 CC_aarch64_apple_ios="$IOSB/tc/cc" CARGO_TARGET_DIR="$W/dovi-target" "$HOME/.cargo/bin/cargo" build --release --target aarch64-apple-ios >/dev/null) \
+  (cd "$ROOT/tools/dovi" && RUSTFLAGS="--remap-path-prefix=$HOME=/src --remap-path-prefix=$ROOT=/app" SDKROOT="$SDK" IPHONEOS_DEPLOYMENT_TARGET=13.0 CC_aarch64_apple_ios="$IOSB/tc/cc" CARGO_TARGET_DIR="$W/dovi-target" "$HOME/.cargo/bin/cargo" build --locked --release --target aarch64-apple-ios >/dev/null) \
     && cp "$W/dovi-target/aarch64-apple-ios/release/libsbdovi.a" "$D/lib/libsbdovi.a"; rm -f "$D/lib/libsbprev.a"; fi   # (the converter linked again with it)
 
 if want prev && todo "$D/lib/libsbprev.a"; then echo "== the converter and the seek previews' decoders (ios)"   # FFmpeg (LGPL-2.1+): the seek previews' H.264/HEVC decoders and the player's converter (tools/dts/sbdts.c): Matroska in, fragmented MP4 out for iOS's own player (HDR10, HLG, Dolby Vision as they are), DTS and TrueHD decoded and made lossless ALAC; two names shown: sbd_prev_get, sbd_get

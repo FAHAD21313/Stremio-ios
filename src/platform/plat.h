@@ -3,6 +3,7 @@
 #ifndef SB_PLAT_H
 #define SB_PLAT_H
 #include <SDL2/SDL.h>
+#include "platform/service.h"
 
 /* before SDL_Init: environment, hints */
 void plat_pre_init(const char *appId);
@@ -17,12 +18,9 @@ void plat_window_size(int *w, int *h, Uint32 *flags);
 int plat_map_key(const SDL_KeyboardEvent *e);
 /* 1 when the platform types text for us (a keyboard on the Mac); 0 = the app shows its own keyboard */
 int plat_text_input(void);
-/* the device's name for logs ("LG webOS 4.4.2 OLED55C9") */
-const char *plat_device_name(void);
 const char *plat_log_header(void);   /* a line for shared logs about this device (no names): "" where there is nothing (core/applog.c has the default) */
 /* the device's RAM in MB (0 when unknown): picks the picture budget and the drawing size */
 int plat_mem_total_mb(void);
-void plat_thread_background(int nice);  /* the calling thread yields to the drawing thread (and threads it starts inherit it) */
 /* an SDL event as the app's life sees it: 1 = back in front (a relaunch, a return from another app),
    -1 = sent to the back, 0 = neither */
 int plat_lifecycle(const SDL_Event *e);

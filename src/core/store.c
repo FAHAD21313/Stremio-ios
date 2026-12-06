@@ -1,4 +1,5 @@
-#include "platform/plat.h"
+#include "platform/service.h"
+#include "core/service_clock.h"
 #include "core/store.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,14 +9,13 @@
 #include <sys/statvfs.h>
 #include <fcntl.h>
 #include <dirent.h>
-#include <SDL2/SDL.h>
 
 static char dir[1024], path[1100];
 /* two trees: the root (state.json: the device, the account, and the main profile, under today's keys) and, while an
    extra profile is in use, that person's own file. A person's keys (preferences, library, their own lists) read and
    write the person's tree then; every other key, and every key while main is in use, the root. With one profile
    there is only the root: nothing changes (no new key, no new file) */
-typedef struct { cJSON *j; char path[1200]; cJSON **ix; unsigned cap; int stale, dirty; Uint32 dirtyAt; } Tree;
+typedef struct { cJSON *j; char path[1200]; cJSON **ix; unsigned cap; int stale, dirty; uint64_t dirtyAt; } Tree;
 static Tree R = { .stale = 1 }, P = { .stale = 1 };
 static cJSON *root; /* (R.j: kept by this name for the code below) */
 
@@ -68,7 +68,7 @@ static unsigned serial = 1;
 unsigned store_serial(void) { return serial; }
 static void (*personSetHook)(const char *k);
 void store_on_person_set(void (*f)(const char *k)) { personSetHook = f; }
-static void ttouch(Tree *t) { t->dirty = 1; t->dirtyAt = SDL_GetTicks(); t->stale = 1; serial++; }
+static void ttouch(Tree *t) { t->dirty = 1; t->dirtyAt = service_clock_ms(); t->stale = 1; serial++; }
 static void touch_key(const char *k) { ttouch(tree_of(k)); if (personSetHook && store_is_person_key(k)) personSetHook(k); }
 /* the Appearance studio's previews (screens/board.c): a value read in place of the kept one while it is shown, never saved nor synced */
 static struct { char k[32], v[64]; } prevKV[8]; static int nPrev;
@@ -129,7 +129,7 @@ static void tree_flush(Tree *t) { if (!t->j || !t->dirty) return; t->dirty = 0; 
 void store_flush(void) { tree_flush(&R); tree_flush(&P); }
 /* while running, the state is printed here and written by the writer thread (the file is a few hundred KB with a
    library); store_flush() at exit writes it at once */
-static void tree_pump(Tree *t) { if (!t->j || !t->dirty || SDL_GetTicks() - t->dirtyAt <= 1500) return; t->dirty = 0; char *x = cJSON_PrintUnformatted(t->j); if (x) write_later(t->path, (unsigned char *)x, strlen(x)); }
+static void tree_pump(Tree *t) { if (!t->j || !t->dirty || service_clock_ms() - t->dirtyAt <= 1500) return; t->dirty = 0; char *x = cJSON_PrintUnformatted(t->j); if (x) write_later(t->path, (unsigned char *)x, strlen(x)); }
 void store_pump(void) { tree_pump(&R); tree_pump(&P); }
 /* the person in use: an extra profile's tree (parsed elsewhere, off the drawing thread) and its file, taken; NULL: main
    (the root alone). The tree before is written out first */
@@ -191,7 +191,7 @@ void cache_prune_start(int capMb) { askBytes = capBytes = (long)capMb * 1024 * 1
   { struct statvfs v; char d[1100]; snprintf(d, sizeof d, "%s", dir); if (!statvfs(d, &v)) { long long fr = (long long)v.f_bavail * (long long)v.f_frsize, q = fr * 15 / 100; if (q < 32LL << 20) q = 32LL << 20; if (q < capBytes) capBytes = (long)q; fprintf(stderr, "[cache] %lld MB free: the cache kept under %ld MB\n", fr >> 20, capBytes >> 20); } }
   pthread_t t; if (!pthread_create(&t, NULL, prune_run, NULL)) pthread_detach(t); }
 static int is_cache_path(const char *p) { return strstr(p, "/cache/") != NULL; }
-static void cache_prune_soon(int failed) { (void)failed; static Uint32 lastAt; Uint32 now = SDL_GetTicks(); if (!failed && lastAt && now - lastAt < 20000) return; lastAt = now; pthread_t t; if (capBytes > 0 && !pthread_create(&t, NULL, prune_run, NULL)) pthread_detach(t); }
+static void cache_prune_soon(int failed) { (void)failed; static uint64_t lastAt; uint64_t now = service_clock_ms(); if (!failed && lastAt && now - lastAt < 20000) return; lastAt = now; pthread_t t; if (capBytes > 0 && !pthread_create(&t, NULL, prune_run, NULL)) pthread_detach(t); }
 int cache_file(const char *key, long maxAge, char *p, size_t cap) {
   cache_path(key, p, cap); struct stat st; if (stat(p, &st)) return 0;
   return !(maxAge > 0 && time(NULL) - st.st_mtime > maxAge);
