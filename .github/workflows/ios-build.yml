@@ -126,3 +126,37 @@ jobs:
             build/ios-probe/dependencies.txt
             ${{ runner.temp }}/ios-toolchain.txt
           if-no-files-found: error
+
+  nightly:
+    name: Publish Nightly release
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: ios-ipa-${{ github.sha }}
+      - name: Publish the installable app and its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c dist/SHA256SUMS
+          reference=(dist/stremio-origin-ios-*.ipa)
+          test "${#reference[@]}" -eq 1
+          test -s "${reference[0]}"
+          ipa="${reference[0]##*/}"
+          (cd dist && shasum -a 256 "$ipa" > "$ipa.sha256")
+          notes="$RUNNER_TEMP/nightly-notes.md"
+          {
+            printf 'Build **%s** from commit `%s`.\n\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
+            printf 'Download **%s** from Assets and sign it with your sideloading tool before installing it on iPhone or iPad.\n\n' "$ipa"
+            printf 'Build and packaging checks passed on macOS. Device testing is pending.\n\n'
+            printf '[Build logs and test app](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > "$notes"
+          gh release create "nightly-$GITHUB_RUN_NUMBER" "${reference[0]}" "dist/$ipa.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Nightly #$GITHUB_RUN_NUMBER" --notes-file "$notes" \
+            --prerelease --latest=false

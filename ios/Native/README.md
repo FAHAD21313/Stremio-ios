@@ -11,10 +11,10 @@ Its link checks cover SDL and OpenGL ES. This slice covers network callback deli
 persistence. Playback, downloads, cast, and account sync still use their legacy lifecycle.
 
 - Local check with `bash tests/iosservices/run.sh` for loopback HTTP, file callbacks, and persistence.
-- Run **iOS IPA** manually from the Actions tab once GitHub has registered the workflow on the
-  default branch. The workflow builds and uploads unsigned reference and probe IPAs plus checksums.
-  The reference artifact omits private integration keys. Use the owner's matching configuration
-  for comparisons that require those integrations.
+- Run **iOS IPA** manually from the Actions tab. A successful build on `main` publishes the unsigned
+  reference IPA and its checksum in Releases as **Nightly #<build number>**. The probe IPA is in
+  the workflow artifacts. The reference artifact omits private integration keys. Use the owner's
+  matching configuration for comparisons that require those integrations.
 - On an iPhone and an iPad, sign and install the probe. Confirm **C services passed** on launch,
   repeat after relaunch, then background and resume during the check. Build and packaging
   success establishes neither device compatibility nor performance.
