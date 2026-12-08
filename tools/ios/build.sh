@@ -159,11 +159,11 @@ if [ -n "$CHECK" ]; then   # what the C objects still ask for that none of them 
 [ -f "$D/lib/libcurl.a" ] || { echo "run tools/ios/build-deps.sh first"; exit 1; }
 SWIFTC="$(xcrun --sdk iphoneos --find swiftc)"
 SWIFTLIB="$(dirname "$SWIFTC")/../lib/swift/iphoneos"
-NATIVE_OBJ="$B/obj/NativeLibrary.o"
+NATIVE_OBJ="$B/obj/NativeUI.o"
 "$SWIFTC" -sdk "$SDK" -target "arm64-apple-ios$MIN" -swift-version 5 \
   -module-name StremioOriginNative -parse-as-library -whole-module-optimization -O -g \
-  -import-objc-header "$ROOT/src/phone/ios/native_library.h" \
-  "$ROOT"/ios/Native/DesignSystem/*.swift "$ROOT"/ios/Native/Features/Library/*.swift -emit-object -o "$NATIVE_OBJ"
+  -import-objc-header "$ROOT/src/phone/ios/native_bridge.h" \
+  "$ROOT"/ios/Native/DesignSystem/*.swift "$ROOT"/ios/Native/Features/*/*.swift -emit-object -o "$NATIVE_OBJ"
 FW="-framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework ImageIO -framework OpenGLES -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreAudio -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework CoreMotion  -framework GameController -framework Metal -framework CoreBluetooth -framework MediaPlayer -framework UserNotifications -framework Network -framework Security -framework SystemConfiguration -framework CoreServices -framework CoreText -framework CoreFoundation -framework MobileCoreServices"
 LIBS="$D/lib/libSDL2.a $D/lib/libcurl.a $D/lib/libmbedtls.a $D/lib/libmbedx509.a $D/lib/libmbedcrypto.a"; for l in everest p256m; do [ -f "$D/lib/lib$l.a" ] && LIBS="$LIBS $D/lib/lib$l.a"; done
 for l in sbprev sbdl; do [ -f "$D/lib/lib$l.a" ] && LIBS="$LIBS $D/lib/lib$l.a"; done

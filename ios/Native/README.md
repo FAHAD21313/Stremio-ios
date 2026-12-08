@@ -31,3 +31,22 @@ number>**. CI omits private integration keys.
   warm and cold artwork caches. Build success leaves the device checks open.
 - On an iPad, scroll Settings past its title and enter and leave several subpages. Check
   fast scrolling and swipe-back after entering from both Home and Library.
+
+## Settings and iPad sidebar
+
+Settings pages and the iPad sidebar use UIKit tables. Settings uses the existing
+store keys, option definitions and action handlers. The sidebar uses the current
+Library counts, active profile and cast targets. The foreground loop keeps
+pumping services while these native surfaces own the frame. Download capacity,
+preview artwork and font loading run off the main thread.
+
+Shared profile and cast flows and some Settings sheets still use the original
+presenters. The native controller yields while one is open. Check returning to
+the same list position after opening those screens.
+
+- On iPad, scroll Settings and the sidebar, resize the window, dismiss the sidebar
+  by tapping outside, open each sidebar route and switch profiles with and without
+  a PIN. Verify the cast list and the already-connected action.
+- Verify saving Settings values from a fresh install and from existing data.
+  Check external player choices, the Downloads folder picker and its cancel path,
+  Appearance swatches, rearranging Home rows, subtitle fonts and About.

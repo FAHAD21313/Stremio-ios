@@ -33,7 +33,7 @@
 #include "core/applog.h"
 #include "phone/phone.h"
 #include "phone/ios/ios.h"
-#include "phone/ios/native_library.h"
+#include "phone/ios/native_bridge.h"
 
 static char assetDir[1024], dataDir[1024], docsDir[1024];
 static UIWindow *gWin; static UIViewController *gVC;
@@ -361,7 +361,7 @@ static NSArray *key_commands(void) { extern int player_shown(void); NSMutableArr
     [a addObject:kcmd(UIKeyInputEscape, 0, @"Back", 0)]; [a addObject:kcmd(@"w", C, @"Close Player", 0)]; return a; }
   [a addObject:kcmd(@"f", C, @"Search", 0)]; [a addObject:kcmd(@"1", C, @"Home", 0)]; [a addObject:kcmd(@"2", C, @"Library", 0)]; [a addObject:kcmd(@"3", C, @"Downloads", 0)]; [a addObject:kcmd(@"4", C, @"Search", 0)];
   [a addObject:kcmd(@",", C, @"Settings", 0)]; [a addObject:kcmd(@"[", C, @"Back", 0)]; [a addObject:kcmd(@"w", C, @"Close", 0)]; [a addObject:kcmd(UIKeyInputEscape, 0, @"Back", 0)];
-  if (ios_library_visible()) return a;
+  if (ios_library_visible() || ios_settings_visible() || ios_sidebar_visible()) return a;
   [a addObject:kcmd(UIKeyInputUpArrow, 0, nil, !typing)]; [a addObject:kcmd(UIKeyInputDownArrow, 0, nil, !typing)]; [a addObject:kcmd(UIKeyInputLeftArrow, 0, nil, !typing)]; [a addObject:kcmd(UIKeyInputRightArrow, 0, nil, !typing)]; /* (as SDL's own list: the arrows always reach the app) */
   if (!typing) { [a addObject:kcmd(@"\t", 0, @"Next Item", 1)]; [a addObject:kcmd(@"\t", S, @"Previous Item", 1)]; } /* (Tab moves the app's own ring, not iPadOS's focus) */
   return a; }

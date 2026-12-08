@@ -89,7 +89,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc) {
 #include "core/app.h"
 #include "core/app_services.h"
 #ifdef SB_IOS
-#include "phone/ios/native_library.h"
+#include "phone/ios/native_bridge.h"
 #endif
 #include "core/best.h"
 #include "core/pace.h"
@@ -424,6 +424,7 @@ int main(int argc, char **argv) {
       if (inBg) {
 #ifdef SB_IOS
         ios_library_update(0);
+        ios_panels_update(0);
 #endif
         app_services_pump(0);
 #ifdef SB_PHONE
@@ -503,7 +504,12 @@ int main(int argc, char **argv) {
     applog_heartbeat(app_focused() && !app_behind() && crashrep_power_on()); /* (the freeze watchdog: a pass of the loop; watched only in front, with the focus, the TV on) */
     Uint32 tP0 = SDL_GetTicks(); Uint32 tNet = app_services_pump(1);
     if (app_behind()) { app_tick_behind(dtReal < 0.25f ? dtReal : 0.25f); mem_guard(); if (app_behind()) SDL_WaitEventTimeout(NULL, 100); continue; } /* behind another app (#69): nothing drawn, no pictures, no pace; a key or the focus wakes it at once (and back in front: drawn at once) */
-    img_frame(); Uint32 tI0 = SDL_GetTicks(); img_pump(); Uint32 tImg = SDL_GetTicks() - tI0; static double accPre; double accPreFrame = SDL_GetTicks() - tP0 + tEv; accPre += accPreFrame;
+    img_frame(); Uint32 tI0 = SDL_GetTicks();
+#ifdef SB_IOS
+    if (!ios_panels_owns_frame())
+#endif
+      img_pump();
+    Uint32 tImg = SDL_GetTicks() - tI0; static double accPre; double accPreFrame = SDL_GetTicks() - tP0 + tEv; accPre += accPreFrame;
     run_script(script, frame); stress_tick();
 #ifdef SB_PHONE
     phone_tick(dt);
@@ -555,6 +561,12 @@ int main(int argc, char **argv) {
     app_tick(dt); splash_tick(dt);
 #ifdef SB_IOS
     ios_library_update(1);
+    ios_panels_update(1);
+    if (ios_panels_owns_frame()) {
+      ios_panels_yield();
+      frame++;
+      continue;
+    }
 #endif
     Uint32 tA = SDL_GetTicks();
     { extern uint32_t hub_frame_clear(uint32_t page, int live); int lv = player_live(); gfx_begin(hub_frame_clear(lv ? RGBA(0, 0, 0, 0) : PAGE, lv)); } /* the video plane shows through the transparent window; All channels covering it all: cleared to its own colour (its base then costs nothing) */

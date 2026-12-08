@@ -103,7 +103,9 @@ jobs:
           bash tools/ios/build.sh
           bash tools/ios/ipa.sh
           xcrun nm build/ios/StremioOrigin.dbg > "$RUNNER_TEMP/ios-symbols.txt"
-          grep -Eq '[[:space:]]_sb_native_library_create$' "$RUNNER_TEMP/ios-symbols.txt"
+          for feature in library settings sidebar; do
+            grep -Eq "[[:space:]]_sb_native_${feature}_create$" "$RUNNER_TEMP/ios-symbols.txt"
+          done
           reference=(dist/stremio-origin-ios-*.ipa)
           test "${#reference[@]}" -eq 1
           unzip -tq "${reference[0]}"

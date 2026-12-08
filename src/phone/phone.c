@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include "phone/phone.h"
 #ifdef SB_IOS
-#include "phone/ios/native_library.h"
+#include "phone/ios/native_bridge.h"
 #endif
 #include "ui/img.h"
 #include "core/keys.h"
@@ -289,7 +289,16 @@ static void glass_grab(float top); static void lglass(float x, float y, float w,
 /* the pages side by side: Settings, Home, Library, Downloads; a sideways swipe where nothing scrolls sideways moves
    between them, the page following the finger, its neighbour coming in beside it */
 float phone_tab_dx(int *nb) { int i = strip_at(SCR); float dx = F.down && F.drag == 8 ? tabDx : tabT.v; *nb = -1; if (i < 0 || fabsf(dx) < 0.5f) return 0;
-  int j = dx < 0 ? i + 1 : i - 1; if (j >= 0 && j < 4) *nb = STRIP[j]; return dx; }
+  int j = dx < 0 ? i + 1 : i - 1;
+  if (j >= 0 && j < 4) {
+#ifdef SB_IOS
+    /* The gesture still commits the route. Its Settings destination belongs to UIKit. */
+    if (STRIP[j] == SCR_SET) return 0;
+#endif
+    *nb = STRIP[j];
+  }
+  return dx;
+}
 static void tab_tick(void) { { int i = strip_at(SCR); if (i >= 0 && SCR != SCR_HOME && ((i > 0 && STRIP[i - 1] == SCR_HOME) || (i < 3 && STRIP[i + 1] == SCR_HOME))) { void ph_home_keep(void); ph_home_keep(); } } /* (Home beside: its spotlight's picture kept ready) */ tween_tick(&tabT, phDt); if (tabGoing && fabsf(tabT.v - tabT.to) < 0.5f) { extern int phoneSwipeBack; tabGoing = 0; tween_set(&tabT, 0); if (tabTo >= 0) { phoneSwipeBack = 1; app_go((Scr)tabTo, NULL, 1); } tabTo = -1; } }
 float phone_back_k(void) { return F.down && F.drag == 7 ? backK : backT.v; }
 static float bar_back_k(void) { float b = phone_back_k(); return backGoing ? b + (1 - b) * backGo.v : b; } /* the bar's buttons: let go, they carry on with the page going out (they held still at the finger's last point, then jumped to the end: 2026-11-20) */
@@ -718,6 +727,68 @@ static void side_prof(int i, int b) { (void)b; side_close(0, 0); qp_pick(i, 0); 
 static void side_set(int a, int b) { (void)a; (void)b; side_close(0, 0); if (ph_search_on()) ph_search_close(); if (SCR != SCR_SET) { ph_sheet_close(); app_go(SCR_SET, NULL, 0); } }
 static void side_tv(int i, int b) { (void)b; side_close(0, 0); if (ph_search_on()) ph_search_close(); if (i < 0) cast_open(); else cast_tv_pick(i); }
 /* a row: its sign (icon NULL: none; "": its room kept, the caller draws in it), its name, a note at the right; the chosen one lit in the accent */
+#ifdef SB_IOS
+int sb_sidebar_available(void) {
+  return ph_tablet() && app_splash_done && SCR != SCR_LOGIN && !player_shown();
+}
+int sb_sidebar_requested(void) {
+  if (!sb_sidebar_available() || sheet || (app_overlay && !ph_search_on())) { side_reset(); return 0; }
+  return sideOpen;
+}
+void sb_panel_activity(void) { app_touch(); }
+void sb_panel_navigate(int route, int argument) {
+  app_touch();
+  switch (route) {
+    case SB_NAV_TAB: if (argument >= 0 && argument < 4) side_tab(argument, 0); break;
+    case SB_NAV_SIDEBAR: if (sb_sidebar_available()) side_act(0, 0); break;
+    case SB_NAV_BACK: if (sideOpen) side_close(0, 0); else app_back(); break;
+    case SB_NAV_TV: side_tv(-1, 0); break;
+  }
+}
+static void sidebar_row(SBPanelEmit emit, void *context, const char *title, const char *detail,
+                        const char *symbol, unsigned color, int flags, SBPanelAction action, int index) {
+  emit(context, &(SBPanelRow){.kind = action ? SB_PANEL_LINK : SB_PANEL_SECTION, .flags = flags,
+                            .title = title, .detail = detail, .symbol = symbol, .color = color,
+                            .action = action, .argument = index});
+}
+void sb_sidebar_snapshot(SBPanelEmit emit, void *context) {
+  const char *labels[] = { T("Home"), T("Library"), T("Downloads"), T("Search") };
+  static const char *symbols[] = { "house", "books.vertical", "arrow.down.to.line", "magnifyingglass" };
+  int selected = pill_at();
+  for (int i = 0; i < 4; i++) {
+    sidebar_row(emit, context, labels[i], NULL, symbols[i], 0,
+                i == selected ? SB_PANEL_SELECTED : 0, side_tab, i);
+    if (i != 1) continue;
+    for (int p = 0; p < ph_lib_section_n(); p++) {
+      char count[16];
+      int on;
+      const char *label = ph_lib_section(p, &on, count, sizeof count);
+      int flags = SB_PANEL_INDENTED | (on && selected == 1 ? SB_PANEL_SELECTED : 0);
+      sidebar_row(emit, context, label, count, NULL, 0, flags, side_lib, p);
+    }
+  }
+  if (profiles_on() && profiles_count() > 0) {
+    sidebar_row(emit, context, T("Profiles"), NULL, NULL, 0, 0, NULL, 0);
+    for (int i = 0; i < profiles_count(); i++) {
+      const Profile *p = profiles_at(i);
+      if (!p) continue;
+      char name[64]; profiles_short(p->name, name, sizeof name);
+      sidebar_row(emit, context, name, NULL, profiles_locked(p->id) ? "lock.circle" : "person.crop.circle",
+                  face_glow(p->seed, p->pal), !strcmp(p->id, profiles_active()) ? SB_PANEL_SELECTED : 0, side_prof, i);
+    }
+  }
+  sidebar_row(emit, context, NULL, NULL, NULL, 0, 0, NULL, 0);
+  sidebar_row(emit, context, T("Settings"), NULL, "slider.horizontal.3", 0,
+              SCR == SCR_SET && selected < 0 ? SB_PANEL_SELECTED : 0, side_set, 0);
+  sidebar_row(emit, context, T("Cast to TV"), NULL, NULL, 0, 0, NULL, 0);
+  char names[8][96]; int indices[8], connected[8];
+  int count = cast_tv_list(names, indices, connected, 8);
+  for (int i = 0; i < count; i++)
+    sidebar_row(emit, context, names[i], connected[i] ? T("Connected") : NULL, "tv", 0,
+                connected[i] ? SB_PANEL_SELECTED : 0, side_tv, indices[i]);
+  if (!count) sidebar_row(emit, context, T("Cast to TV"), NULL, "airplay.video", 0, 0, side_tv, -1);
+}
+#else
 static void side_row(float x, float y, float w, float h, const char *icon, const char *label, const char *note, int on, HitFn act, int a, int fpx) {
   float pk = press_hv(x, y, w, h); if (on) gfx_rrect(x, y, w, h, h / 2, col_alpha(ACC, 0.34f)); if (pk > 0) gfx_rrect(x, y, w, h, h / 2, WHITE_A((int)(24 * pk)));
   float tx = x + 26; if (icon) { if (*icon) icon_draw(icon, x + 22, y + h / 2 - 19, 38, on ? WHITE_A(255) : WHITE_A(200)); tx = x + 78; }
@@ -751,12 +822,13 @@ static void side_draw(float cy, float r) {
   sideV.max = y + sideV.pos - (vy0 + vh) + 10; gfx_clip_pop();
   circle_btn(PAD + r, cy, r, "ph_sidebar", WHITE_A(240), 0, side_act); /* its button, over it: a tap puts it away */
   sideDrawing = 0; }
+#endif
 static void bar_draw_in(void);
 int cast_mini_want(void);
 float phMiniH; static Tween miniT; /* the cast mini player: there while a title plays on the TV, on every page but Settings */
 #ifdef SB_IOS
 int phone_library_layout(SBLibraryLayout *layout) {
-  if (sideOpen || sideA.v > 0.005f || qpOpen || qpA.v > 0.005f ||
+  if (qpOpen || qpA.v > 0.005f ||
       sheetShown || ph_sheet_on() || tabGoing || F.drag == 8 || SB_W <= 0 || SB_H <= 0) return 0;
   int tablet = ph_tablet();
   float mini = cast_mini_want() ? 118 : phMiniH;
@@ -900,7 +972,9 @@ static void bar_draw_in(void) {
     gfx_ring(x - Rx, y - Ry, 2 * Rx, 2 * Ry, Ry, 1.4f, WHITE_A(70)); gfx_opacity_pop();
     timer_tick(&flyT, phDt); if (!flyT.on) { flyPulse = app_now(); pplat_haptic_k(HK_CLICK, 0.8f); } }
   if (qpOpen || qpA.v > 0.005f) qp_draw(qpDrawAt[0], qpDrawAt[1]); /* the faces held up over the profile button */
-  if (tb) side_draw(cy, r); /* a tablet: its sidebar, over all of it */
+#ifndef SB_IOS
+  if (tb) side_draw(cy, r);
+#endif
 }
 static void ptr_tick(void); static void kf_tick(void); static void ptr_finger(int type, float nx, float ny, unsigned ts);
 void phone_tick(float dt) { phDt = dt; frameNo++; ph_native_field_frame(); ph_island_frame(); img_near_sizes(ph_tablet_seen()); /* (a tablet, or one in a narrow window now: turned or resized, its pictures' other sizes stand in while the new ones load; never a phone) */
@@ -1116,7 +1190,7 @@ static int key_down(SDL_Keycode sy, int cmd, int sh, int other, int rep) {
 #endif
     if (!rep) key_back(); return 1; }
 #ifdef SB_IOS
-  if (ios_library_visible() && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
+  if ((ios_library_visible() || ios_settings_visible() || ios_sidebar_visible()) && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
                                sy == SDLK_RETURN || sy == SDLK_KP_ENTER || sy == SDLK_SPACE)) return 1;
 #endif
   if (sy == SDLK_TAB) { kf_move(sh ? 5 : 4, 0); return 1; }

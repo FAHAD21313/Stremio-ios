@@ -35,7 +35,12 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #include "ui/face.h"
 #include "screens/whos.h"
 
+#ifdef SB_IOS
+#include "phone/ios/native_panels.h"
+typedef SBPanelOption Opt;
+#else
 typedef struct { const char *v, *lb; } Opt;
+#endif
 const uint32_t *settings_accent_rgb(int i); /* core/app.c */
 static const Opt LANGS[] = { { "", "Off" }, { "eng", "English" }, { "ara", "Arabic" }, { "fre", "French" }, { "spa", "Spanish" }, { "spl", "Spanish (LA)" }, { "ger", "German" }, { "ita", "Italian" }, { "por", "Portuguese" }, { "pob", "Portuguese (BR)" }, { "rus", "Russian" }, { "tur", "Turkish" }, { "pol", "Polish" }, { "dut", "Dutch" }, { "gre", "Greek" }, { "rum", "Romanian" }, { "swe", "Swedish" }, { "heb", "Hebrew" }, { "hin", "Hindi" }, { "jpn", "Japanese" }, { "kor", "Korean" }, { "chi", "Chinese" }, { "zht", "Chinese (traditional)" },
   /* every other language the subtitles know, by name */
@@ -101,13 +106,31 @@ static float row_base(float y, const char *icon, uint32_t tint, const char *labe
 static void nav_row(float y, const char *icon, uint32_t tint, const char *label, const char *sub, int page) { rres = 80; row_base(y, icon, tint, label, sub, RH); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, page_act, page, 0); }
 /* a switch: the key holds "true" / "false" */
 static const char *swKeys[16]; static int nsw;
-static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def = strcmp(k, "nerdStats") != 0 && strcmp(k, "dlWifi") != 0 && strcmp(k, "seekPreviewsTorrent") != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
-  if (!strcmp(k, "traktRows") || !strcmp(k, "traktMarks") || !strcmp(k, "traktCw")) board_invalidate(); } /* (Trakt's rows, marks and pauses come and go on Home) */
+static void switch_set(const char *key, int on) {
+  store_set(key, on ? "true" : "false");
+  if (!strcmp(key, "accent")) accent_apply();
+  if (!strcmp(key, "dlHdr")) store_set("dlQuality", "custom");
+  if (!strcmp(key, "traktRows") || !strcmp(key, "traktMarks") || !strcmp(key, "traktCw")) board_invalidate();
+}
+static void sw_act(int i, int b) {
+  (void)b;
+  const char *key = swKeys[i];
+  int def = strcmp(key, "nerdStats") && strcmp(key, "dlWifi") && strcmp(key, "seekPreviewsTorrent");
+  switch_set(key, !store_bool(key, def));
+}
 static void sw_row(float y, const char *label, const char *sub, const char *key, int def) { rres = 124; row_base(y, NULL, 0, label, sub, RH); switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, store_bool(key, def)); if (nsw < 16) { swKeys[nsw] = key; hit_act(gx, y, gw, RH, sw_act, nsw, 0); nsw++; } }
 /* a choice among options: a sheet */
 static const char *chKeys[16]; static const Opt *chOpts[16]; static int chN[16], nch;
 static double arPickAt; /* the Arabic font being picked (its list up, or just picked): the preview's line in Arabic */
-static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); }
+static void choice_set(const char *key, const char *value) {
+  store_set(key, value);
+  if (!strcmp(key, "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); }
+  if (!strcmp(key, "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(value, "orig") ? "true" : "false");
+  if (!strcmp(key, "subsFontAr")) arPickAt = app_now();
+  if (!strcmp(key, "dlMaxRes") || !strcmp(key, "dlRate")) store_set("dlQuality", "custom");
+  if (!strcmp(key, "accent")) accent_apply();
+}
+static void ch_pick(int i) { if (i >= 0 && i < S.pickN) choice_set(chKeys[S.pickKey], S.pickOpts[i].v); }
 #define AR_SAMPLE "\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7" /* (the Arabic fonts' sample, the same word everywhere: مرحبا) */
 static int font_wt(const char *key, const char *v, int w) { if (!strcmp(key, "subsFont")) return text_sub_weight(w, atoi(v), 0); if (!strcmp(key, "subsFontAr")) return text_sub_weight(w, 0, atoi(v)); return w; } /* a font's own name drawn in it */
 void choices_weights(const int *wt, int n); int choices_up(void);
@@ -127,8 +150,11 @@ static void ch_row(float y, const char *label, const char *sub, const char *key,
 /* the audio language, in Playback: Original (each film's own track, as it starts) first and by default, a brief line under
    it; else a language, picked by itself when a film has it (as the TVs, main b16ba972: the old Auto audio track switch
    folded in, off was Original) */
-static void aud_row(float y) { static Opt AUDO[N(LANGS)]; static int made; if (!made) { made = 1; AUDO[0].v = "orig"; AUDO[0].lb = "Original"; for (int i = 1; i < (int)N(LANGS); i++) AUDO[i] = LANGS[i]; }
+static Opt AUDO[N(LANGS)];
+static void audio_defaults(void) { static int made; if (!made) { made = 1; AUDO[0].v = "orig"; AUDO[0].lb = "Original"; for (int i = 1; i < (int)N(LANGS); i++) AUDO[i] = LANGS[i]; }
   if (!store_get("audOrigDone", NULL)) { if (strcmp(store_get("enableDefaultAudioTrack", "false"), "true") || !store_get("defaultAudioTrack", "")[0]) store_set("defaultAudioTrack", "orig"); store_set("audOrigDone", "1"); } /* (once: the switch off, or no language, was the original track) */
+}
+static void aud_row(float y) { audio_defaults();
   const char *cur = store_get("defaultAudioTrack", "orig"); int orig = !strcmp(cur, "orig"); const char *lb = cur; for (int k = 0; k < (int)N(LANGS); k++) if (!strcmp(AUDO[k].v, cur)) lb = T(AUDO[k].lb);
   float vw = value_room(lb, 600); rowSubOk = orig; row_base(y, "st_audio", TINT_ORANGE, T("Default audio language"), orig ? T("Each film in its own language") : NULL, RH);
   text_draw(lb, gx + gw - 26 - 32 - 8, y + RH / 2 - text_line_height(vpx) / 2.0f, vpx, 600, ACC2, 0, vw + 1, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100));
@@ -571,8 +597,10 @@ static void tk_link(int a, int b) { (void)a; (void)b; tkLinking = 1; scrobble_li
 static void tk_open(int a, int b) { (void)a; (void)b; SDL_SetClipboardText(scrobble_link_code()); if (!pplat_open_url(scrobble_link_url())) toast(scrobble_link_url(), 3000, NULL); }
 static int sbGo; /* (defined with the swipe back below) */
 static void tk_off(int a, int b) { (void)a; (void)b; if (tkLinking) { scrobble_link_cancel(); tkLinking = 0; sbGo = 1; return; } /* (cancelled: back to Settings, as it came) */ scrobble_unlink(); board_invalidate(); toast(T("Trakt is disconnected"), 2000, NULL); }
-static float trakt_page(float y) { int st = scrobble_state();
+static void trakt_link_tick(void) {
   if (tkLinking == 2) { int r = scrobble_link_poll(); if (r == 1) { tkLinking = 0; traktrows_forget(); tw_forget(); board_invalidate(); pplat_haptic_k(HK_POP, 1); } /* (connected: Trakt's rows on Home, never another account's kept copy first) */ else if (r < 0) { tkLinking = 0; toast(scrobble_link_error(), 3000, NULL); } }
+}
+static float trakt_page(float y) { trakt_link_tick(); int st = scrobble_state();
   if (!trakt_client_id()[0]) { grp(y, 1); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), T("Connect Trakt"), NULL, NULL, 0); return grp_end(); }
   if (tkLinking) { /* the code, big, and Trakt's page with it */
     float h = 300; grp_h(y, h); const char *code = tkLinking == 2 ? scrobble_link_code() : "";
@@ -741,8 +769,30 @@ static void s_draw(void) {
   if (under) gfx_offset_pop();
 }
 static void ar_done_go(void) { direct = 1; dscP = &phHome; dscId = SCR_HOME; if (!sb.drag) sbGo = 1; } /* (as a swipe back, to Home under it) */
-static int s_key(int k) { if (k == K_BACK) { if (ph_sheet_on()) return 0; if (direct && S.page == P_MAIN) { direct = 0; return 0; } /* back where it was opened from */ if (S.page != P_MAIN) { if (!sb.drag) sbGo = 1; return 1; } return 0; } /* (Back: the page slides away as the swipe takes it, onto the one under it) */ if (k == K_CH_UP) { S.v[S.page].pos = 0; return 1; } return 0; }
-static void phSet_out(float k) { phone_out(s_draw, k); }
+static int s_key(int k) {
+  if (k == K_BACK) {
+    if (ph_sheet_on()) return 0;
+#ifdef SB_IOS
+    if (ios_settings_visible()) {
+      if (!direct && S.page != P_MAIN) { S.page = page_parent(S.page); return 1; }
+      direct = 0; S.page = P_MAIN;
+      return 0;
+    }
+#endif
+    if (direct && S.page == P_MAIN) { direct = 0; return 0; }
+    if (S.page != P_MAIN) { if (!sb.drag) sbGo = 1; return 1; }
+    return 0;
+  }
+  if (k == K_CH_UP) { S.v[S.page].pos = 0; return 1; }
+  return 0;
+}
+static void phSet_out(float k) {
+#ifdef SB_IOS
+  (void)k;
+#else
+  phone_out(s_draw, k);
+#endif
+}
 static void s_leave(void) { direct = 0; }
 int ph_settings_direct(void) { return direct; }
 Screen phSet = { s_enter, s_leave, s_key, NULL, s_draw, NULL, NULL, NULL, NULL, phSet_out };
@@ -752,3 +802,7 @@ void ph_settings_open_rows(void) { app_go(SCR_SET, NULL, 0); S.page = P_ROWS; if
 void ph_settings_dev(const char *a) { ph_settings_open_about(); if (!strcmp(a, ":logs")) logs_act(0, 0); else if (!strcmp(a, ":check")) check_act(0, 0); else if (!strcmp(a, ":news")) news_act(0, 0); } /* (development: SB_OPEN="about", "about:logs", "about:check") */
 void settings_open_about(void) { ph_settings_open_about(); }
 void settings_open_usb(void) { app_go(SCR_SET, NULL, 0); }
+
+#ifdef SB_IOS
+#include "s_settings_native.inc"
+#endif
