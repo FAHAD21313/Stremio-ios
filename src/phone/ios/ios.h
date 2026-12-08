@@ -12,7 +12,8 @@ int  ios_scenes(void);                 /* the app runs scene based (an iPad, iOS
 int  ios_video_pip(void);              /* the film is in the small window (picture in picture) */
 void ios_video_pip_set(int on);
 int  ios_ext_where(void);              /* 0 the film here, 1 in a window on another screen, 2 iOS's external playback */
-void ios_film_tick(void);              /* once a frame: an iPad's film window (film_ios.m) */
+void ios_film_tick(void);              /* service an iPad's film window (film_ios.m) */
+void ios_frame_pace(void);             /* wait for refresh only when drawing the OpenGL surface */
 const char *ios_docs_dir(void);
 int  ios_active(void);                 /* the app is in front */
 int  ios_interface_orientation(void);  /* 1 upright, 2 upside down, 3 sideways with the top to the left, 4 to the right */
@@ -30,5 +31,5 @@ const char *ios_form(void);            /* "phone", or "tablet" on an iPad (the c
 /* the phone's calls that phone.h leaves to each file that uses them */
 void pplat_fullscreen(int on); int pplat_fullscreen_on(void); void pplat_first_frame(void);
 float ios_draw_scale(void);            /* the drawing's pixels a point now (adapts to what the phone keeps up with) */
-extern volatile unsigned ios_beat;     /* counts the frames drawn */
+extern volatile unsigned ios_beat;     /* heartbeat from the application service loop */
 #endif

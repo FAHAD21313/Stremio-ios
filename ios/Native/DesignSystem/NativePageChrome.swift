@@ -10,6 +10,8 @@ final class NativePageChrome {
     private let leadingLabel: String
     private let cast: UIButton
     private var destinations: [UIButton] = []
+    private let downloadIndicator = UIView()
+    private var nextDownloadUpdate: CFTimeInterval = 0
     private let names = ["Home", "Library", "Downloads", "Search"]
 
     init(leadingSymbol: String = "chevron.backward", leadingLabel: String = "Back",
@@ -48,6 +50,19 @@ final class NativePageChrome {
             tabs.addArrangedSubview(button)
             destinations.append(button)
         }
+        let downloads = destinations[2]
+        downloadIndicator.backgroundColor = .systemPurple
+        downloadIndicator.layer.cornerRadius = 3.5
+        downloadIndicator.translatesAutoresizingMaskIntoConstraints = false
+        downloadIndicator.isUserInteractionEnabled = false
+        downloadIndicator.isHidden = true
+        downloads.addSubview(downloadIndicator)
+        NSLayoutConstraint.activate([
+            downloadIndicator.topAnchor.constraint(equalTo: downloads.topAnchor, constant: 6),
+            downloadIndicator.trailingAnchor.constraint(equalTo: downloads.trailingAnchor, constant: -12),
+            downloadIndicator.widthAnchor.constraint(equalToConstant: 7),
+            downloadIndicator.heightAnchor.constraint(equalToConstant: 7)
+        ])
         updateLabels()
     }
 
@@ -60,6 +75,15 @@ final class NativePageChrome {
             if button.configuration?.title != label { button.configuration?.title = label }
             if button.accessibilityLabel != label { button.accessibilityLabel = label }
         }
+    }
+
+    func updateDownloadActivity() {
+        let now = CACurrentMediaTime()
+        guard now >= nextDownloadUpdate else { return }
+        nextDownloadUpdate = now + 1
+        let running = sb_downloads_running() != 0
+        downloadIndicator.isHidden = !running
+        destinations[2].accessibilityValue = running ? panelText("Downloading") : nil
     }
 
     func setLeadingMenu(_ menu: UIMenu?) {

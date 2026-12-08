@@ -7,6 +7,12 @@ actions now use a UIKit sheet with the existing action policy, metadata and
 ratings. Cast discovery, detailed remote control and other playback dialogs
 still use their shared presenters.
 
+Downloads, sign-in and the startup screen also use UIKit. Download operations
+resolve the existing title and video IDs against the C store before changing a
+task. Filesystem capacity and artwork loads run off the UI thread. The service
+loop delivers app update callbacks and iPad film window actions regardless of
+which presenter is active. OpenGL pacing runs only for an OpenGL frame.
+
 Library uses the existing filter counts, four sort orders, poster grid and
 viewing badges. Its native cast tray shows the receiver, playback state and
 progress. Search supports the same catalog grouping, suggestions, profile-scoped
@@ -34,6 +40,10 @@ number>**. CI omits private integration keys.
   warm and cold artwork caches. Build success leaves the device checks open.
 - On an iPad, scroll Settings past its title and enter and leave several subpages. Check
   fast scrolling and swipe-back after entering from both Home and Library.
+- Verify download groups, selection, swipe deletion, pause and retry, stream
+  details, offline playback and casting. Open Downloads from a notification.
+- Start with and without a saved session. Check sign-in validation, password
+  autofill, failed requests, account links and guest access.
 
 ## Settings and iPad sidebar
 

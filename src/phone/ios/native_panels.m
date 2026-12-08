@@ -12,6 +12,17 @@ extern void sb_native_settings_pause(void *controller);
 extern void *sb_native_search_create(void);
 extern void sb_native_search_update(void *controller);
 extern void sb_native_search_pause(void *controller);
+extern void *sb_native_downloads_create(void);
+extern void sb_native_downloads_update(void *controller);
+extern void sb_native_downloads_pause(void *controller);
+extern int sb_native_downloads_back(void *controller);
+extern void sb_native_downloads_scroll_top(void *controller);
+extern void *sb_native_login_create(void);
+extern void sb_native_login_update(void *controller);
+extern void sb_native_login_pause(void *controller, int reset);
+extern int sb_native_login_resign(void *controller);
+extern void *sb_native_splash_create(void);
+extern void sb_native_splash_update(void *controller, int loading, int finished);
 extern void *sb_native_card_menu_create(void);
 extern void sb_native_card_menu_update(void *controller, int opened);
 extern void sb_native_card_menu_pause(void *controller);
@@ -21,6 +32,9 @@ extern void sb_native_sidebar_update(void *controller, int newly_opened);
 static UIViewController *settings;
 static UIViewController *sidebar;
 static UIViewController *search;
+static UIViewController *downloads;
+static UIViewController *login;
+static UIViewController *splash;
 static UIViewController *card_menu;
 
 static void mount(UIViewController *controller, UIViewController *host) {
@@ -40,11 +54,19 @@ static void unmount(UIViewController *controller) {
 int ios_settings_visible(void) { return settings.parentViewController != nil; }
 int ios_sidebar_visible(void) { return sidebar.parentViewController != nil; }
 int ios_search_visible(void) { return search.parentViewController != nil; }
+int ios_downloads_visible(void) { return downloads.parentViewController != nil; }
+int ios_login_visible(void) { return login.parentViewController != nil; }
+int ios_login_resign(void) { return ios_login_visible() && sb_native_login_resign((__bridge void *)login); }
+int ios_downloads_back(void) { return ios_downloads_visible() && sb_native_downloads_back((__bridge void *)downloads); }
+void ios_downloads_scroll_top(void) { if (ios_downloads_visible()) sb_native_downloads_scroll_top((__bridge void *)downloads); }
 
 int ios_panels_owns_frame(void) {
   if (saver_on() || player_open() || player_shown()) return 0;
   return (ios_settings_visible() && sb_settings_page() >= 0 && !app_overlay) ||
+         (splash.parentViewController && splash_up()) ||
+         (ios_login_visible() && sb_login_native_active()) ||
          (ios_search_visible() && sb_search_active()) ||
+         (ios_downloads_visible() && sb_downloads_active()) ||
          (ios_library_visible() && app_allows_native_library()) ||
          (card_menu.parentViewController && sb_card_menu_active()) ||
          (ios_sidebar_visible() && sb_sidebar_requested());
@@ -56,6 +78,21 @@ void ios_panels_update(int foreground) {
     if (foreground) sb_search_reconcile();
     int page = sb_settings_page();
     int ready = host && app_splash_done && !splash_up() && !player_open() && !player_shown() && !saver_on();
+    int should_show_splash = host && splash_up();
+    if (!should_show_splash || splash.parentViewController != host) unmount(splash);
+    if (should_show_splash) {
+      if (!splash) splash = (__bridge_transfer UIViewController *)sb_native_splash_create();
+      int opened = !splash.parentViewController;
+      if (opened) mount(splash, host);
+      sb_native_splash_update((__bridge void *)splash, splash_signed_in(), app_splash_done);
+    }
+    int should_show_login = ready && sb_login_native_active();
+    if (ios_login_visible() && (!should_show_login || login.parentViewController != host)) {
+      int left_page = !sb_login_native_active();
+      sb_native_login_pause((__bridge void *)login, left_page);
+      unmount(login);
+      if (left_page) login = nil;
+    }
     if (ios_settings_visible() && (!ready || page < 0 || app_overlay || settings.parentViewController != host)) {
       sb_native_settings_pause((__bridge void *)settings);
       unmount(settings);
@@ -64,6 +101,11 @@ void ios_panels_update(int foreground) {
     if (ios_search_visible() && (!should_show_search || search.parentViewController != host)) {
       sb_native_search_pause((__bridge void *)search);
       unmount(search);
+    }
+    int should_show_downloads = ready && sb_downloads_active() && !should_show_search;
+    if (ios_downloads_visible() && (!should_show_downloads || downloads.parentViewController != host)) {
+      sb_native_downloads_pause((__bridge void *)downloads);
+      unmount(downloads);
     }
     int should_show_menu = ready && sb_card_menu_active();
     if (card_menu.parentViewController && (!should_show_menu || card_menu.parentViewController != host)) {
@@ -74,6 +116,11 @@ void ios_panels_update(int foreground) {
         sidebar.parentViewController != host) unmount(sidebar);
     if (!ready) return;
 
+    if (should_show_login) {
+      if (!login) login = (__bridge_transfer UIViewController *)sb_native_login_create();
+      if (!login.parentViewController) mount(login, host);
+      sb_native_login_update((__bridge void *)login);
+    }
     if (page >= 0 && !app_overlay && !should_show_search) {
       if (!settings) settings = (__bridge_transfer UIViewController *)sb_native_settings_create();
       if (!settings.parentViewController) mount(settings, host);
@@ -83,6 +130,11 @@ void ios_panels_update(int foreground) {
       if (!search) search = (__bridge_transfer UIViewController *)sb_native_search_create();
       if (!search.parentViewController) mount(search, host);
       sb_native_search_update((__bridge void *)search);
+    }
+    if (should_show_downloads) {
+      if (!downloads) downloads = (__bridge_transfer UIViewController *)sb_native_downloads_create();
+      if (!downloads.parentViewController) mount(downloads, host);
+      sb_native_downloads_update((__bridge void *)downloads);
     }
     if (sb_sidebar_requested() && !host.presentedViewController) {
       if (!sidebar) sidebar = (__bridge_transfer UIViewController *)sb_native_sidebar_create();

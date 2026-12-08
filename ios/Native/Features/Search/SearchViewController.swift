@@ -164,6 +164,7 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
 
     func refresh() {
         chrome.showSidebar(sb_sidebar_available() != 0)
+        chrome.updateDownloadActivity()
         notice.update()
         let state = sb_search_state()
         let query = panelString(state.query)

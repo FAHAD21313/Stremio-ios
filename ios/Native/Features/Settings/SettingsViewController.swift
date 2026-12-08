@@ -153,6 +153,7 @@ private final class SettingsViewController: UIViewController {
         let now = CACurrentMediaTime()
         let changed = page != next
         chrome.showSidebar(sb_sidebar_available() != 0)
+        chrome.updateDownloadActivity()
         guard changed || now >= refreshAt else { return }
         // Avoid reconfiguring a live list under a finger. Actions invalidate it explicitly.
         if !changed && (list.table.isTracking || list.table.isDecelerating ||

@@ -133,6 +133,7 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
 
     func refresh() {
         chrome.showSidebar(sb_sidebar_available() != 0)
+        chrome.updateDownloadActivity()
         tray.update()
         notice.update()
         let next = sb_library_state()

@@ -207,12 +207,26 @@ void sb_library_activity(void) { app_touch(); }
 #include <ctype.h>
 #include <SDL2/SDL.h>
 void pplat_haptic(void);
+static void dl_settings_act(int a, int b) { (void)a; (void)b; void ph_settings_downloads(void); ph_settings_downloads(); app_go(SCR_SET, NULL, 0); }
+int ph_dl_after_film(const Dl *d); const char *ph_dl_wait_word(const Dl *d);
+int ph_dl_peers(const Dl *d, char *out, int cap);
+static const char *st_word(int st) { return st == DL_RUNNING ? T("Downloading") : st == DL_QUEUED ? (ph_dl_waiting_wifi() ? T("Waiting for Wi-Fi") : T("Waiting")) : st == DL_PAUSED ? T("Paused") : st == DL_FAILED ? T("Stopped: tap to try again") : st == DL_CHOOSING ? T("Finding a stream") : st == DL_NOSTREAM ? ph_td("No stream suits this phone: tap to try again", "No stream suits this iPad: tap to try again") : st == DL_INPACK ? T("In the season\xe2\x80\x99s pack") : st == DL_DONE ? T("Downloaded") : ""; }
+static void dl_open(int i, const Dl *d) {
+  if (d->state == DL_DONE) ph_dl_play(i);
+  else if ((d->state == DL_RUNNING || d->state == DL_QUEUED || d->state == DL_PAUSED) && d->url[0]) ph_dl_play_any(i);
+  else if (d->state == DL_INPACK) {
+    for (int j = 0; j < ph_dl_count(); j++) {
+      const Dl *o = ph_dl_get(j);
+      if (j != i && o->state == DL_DONE && !strcmp(o->url, d->url)) { ph_dl_play(j); return; }
+    }
+  } else ph_dl_retry(i);
+}
+#ifdef SB_IOS
+#include "s_downloads_native.inc"
+#else
 static Scroll dlV;
-static void dl_settings_act(int a, int b);
 static double dlIn; /* when the page came (the cards rise in one after the other) */
 static void dl_enter(const void *p) { (void)p; bg_clear(); extern int app_entered_by_swipe; dlIn = app_entered_by_swipe ? app_now() - 10 : app_now(); } /* (swiped to: it was already on screen, no second entrance) */
-int ph_dl_after_film(const Dl *d); const char *ph_dl_wait_word(const Dl *d);
-static const char *st_word(int st) { return st == DL_RUNNING ? T("Downloading") : st == DL_QUEUED ? (ph_dl_waiting_wifi() ? T("Waiting for Wi-Fi") : T("Waiting")) : st == DL_PAUSED ? T("Paused") : st == DL_FAILED ? T("Stopped: tap to try again") : st == DL_CHOOSING ? T("Finding a stream") : st == DL_NOSTREAM ? ph_td("No stream suits this phone: tap to try again", "No stream suits this iPad: tap to try again") : st == DL_INPACK ? T("In the season\xe2\x80\x99s pack") : st == DL_DONE ? T("Downloaded") : ""; }
 static void bytes_s(double b, char *o, size_t c) { if (b >= 1e9) snprintf(o, c, "%.1f GB", b / 1e9); else snprintf(o, c, "%.0f MB", b / 1e6); }
 /* per card or row, by its key: its swipe, its shown numbers (read once a second: no digits racing), its eased bar */
 typedef struct { char k[260]; Scroll s; float sx, sv; int drag, past, gone; double goneAt, readAt; float svPad; long long got, size, spd; int conns, nconns; Tween bar, paused, sel, pastT, lift; double fx0; int live; float ax, ay; int placed; } DlRow; /* ax, ay: a tablet's card where it is drawn, gliding to its place in the grid (in the page, not the screen) */
@@ -241,7 +255,7 @@ static int dl_hold_ended(void);
 static void dl_pause_act(int i, int b) { (void)b; if (dl_hold_ended()) return; ph_dl_retry(i); pplat_haptic_k(HK_PICK, 0.6f); } /* its own button: pause or go on */
 static void dl_tap(int i, int b) { (void)b; const Dl *d = ph_dl_get(i); if (!d || dl_hold_ended()) return;
   if (selMode) { sel_set(d, !is_sel(d)); pplat_haptic_k(HK_PICK, 0.6f); return; }
-  if (d->state == DL_DONE) ph_dl_play(i); else if ((d->state == DL_RUNNING || d->state == DL_QUEUED || d->state == DL_PAUSED) && d->url[0]) ph_dl_play_any(i); /* still coming: it plays now, from its stream */ else if (d->state == DL_INPACK) { for (int j = 0; j < ph_dl_count(); j++) { const Dl *o = ph_dl_get(j); if (j != i && !strcmp(o->url, d->url) && o->state == DL_DONE) { ph_dl_play(j); return; } } } else ph_dl_retry(i); }
+  dl_open(i, d); }
 static void grp_tap(int i, int b) { (void)b; const Dl *d = ph_dl_get(i); if (!d || dl_hold_ended()) return;
   if (selMode && b != 1) { grp_sel(d, !grp_all_sel(d)); pplat_haptic_k(HK_PICK, 0.8f); return; } /* (a season's card in Select: all its episodes) */
   char k[260]; grp_key(d, k, sizeof k); for (int q = 0; q < nOpen; q++) if (!strcmp(dlOpen[q], k)) { memmove(dlOpen[q], dlOpen[q + 1], (size_t)(nOpen - q - 1) * sizeof dlOpen[0]); nOpen--; return; } if (nOpen < 64) snprintf(dlOpen[nOpen++], 260, "%s", k); }
@@ -312,7 +326,6 @@ static void swipe_under(DlRow *R, float x, float y, float w, float h, float sx, 
 /* the bar and its words, quiet: one line, read once a second */
 /* a download's numbers, quiet and readable, read once a second: its size (how far of how much), then how fast and how
    long left; compact (an episode's row): one line */
-int ph_dl_peers(const Dl *d, char *out, int cap);
 static char rowEta[48]; /* an episode row's time left, drawn by its row on the line above (across from its name) */
 static void prog_line(DlRow *r, const Dl *dd, float x, float y, float w, int st, int compact) { if (compact) rowEta[0] = 0;
   char l1[96] = "", l2[200] = "", a[32], b2[32], pl[160]; int tor = st == DL_RUNNING && dd && ph_dl_peers(dd, pl, sizeof pl); /* a torrent: its peers and speed, as in the player */ long long got = r->got, size = r->size;
@@ -466,9 +479,9 @@ static void dl_draw(void) {
     gfx_opacity_pop(); }
   phone_col_pop();
 }
-static void dl_settings_act(int a, int b) { (void)a; (void)b; void ph_settings_downloads(void); ph_settings_downloads(); app_go(SCR_SET, NULL, 0); }
 static int dl_key(int k) { if (k == K_BACK && selMode) { selMode = 0; nSel = 0; return 1; } if (k == K_BACK) { app_go(SCR_HOME, NULL, 1); return 1; } if (k == K_CH_UP) { scroll_top(&dlV); return 1; } return 0; }
 Screen phDl = { dl_enter, NULL, dl_key, NULL, dl_draw, NULL, NULL, NULL, NULL };
+#endif
 #ifdef SB_IOS
 Screen phLib = { .enter = lib_enter, .key = lib_key, .tick = lib_tick, .focused = lib_focused };
 #else
@@ -754,16 +767,60 @@ static void go_act(int a, int b) { (void)b; if (a == 1) { phone_keyboard(0); app
   { const char *at = strchr(G.email, '@'); if (!G.email[0]) { g_error(0, T("Enter your email")); return; } if (!at || at == G.email || !strchr(at, '.')) { g_error(0, T("That email doesn\u2019t look right")); return; } }
   if (!G.pass[0]) { g_error(1, T("Enter your password")); return; } G.busy = 1; phone_keyboard(0); sb_login(G.email, G.pass, on_login, NULL); }
 static void g_changed(void) { if (G.err[0] && (G.errF == G.field || G.errF == 2)) G.err[0] = 0; } /* (typing again: the error goes) */
+#ifndef SB_IOS
 static TEd gE, gP; static TEd *g_ed(void) { if (!gE.s) { gE.changed = gP.changed = g_changed; gE.s = G.email; gE.cap = sizeof G.email; gE.lower = 1; gE.kind = TED_EMAIL; gE.maxCh = 0; gP.kind = TED_PASS; gP.s = G.pass; gP.cap = sizeof G.pass; } return G.field ? &gP : &gE; }
 static void field2_act(int a, int b) { (void)b; G.field = a; phone_keyboard(1); }
 static void g_text(const char *t) { char *f = G.field ? G.pass : G.email; if (G.err[0] && (G.errF == G.field || G.errF == 2)) G.err[0] = 0; /* typing again: it goes */ (void)f; ted_insert(g_ed(), t); }
 static Orbs gOrbs; static double gT0;
-static void g_enter(const void *p) { (void)p; bg_clear(); if (!G.email[0]) { const char *em = js_str(store_node("user"), "email", ""); if (*em) { snprintf(G.email, sizeof G.email, "%s", em); G.field = 1; } } /* (signed in before: its email already there) */ G.busy = 0; memset(&gOrbs, 0, sizeof gOrbs); orbs_place(&gOrbs, 0, 2.2f); gT0 = app_now(); }
+#endif
+static void g_enter(const void *p) {
+  (void)p;
+  bg_clear();
+  if (!G.email[0]) {
+    const char *email = js_str(store_node("user"), "email", "");
+    if (*email) { snprintf(G.email, sizeof G.email, "%s", email); G.field = 1; }
+  }
+  G.busy = 0;
+#ifndef SB_IOS
+  memset(&gOrbs, 0, sizeof gOrbs);
+  orbs_place(&gOrbs, 0, 2.2f);
+  gT0 = app_now();
+#endif
+}
 static void link_act(int a, int b) { (void)b;
   if (a) { /* Forgot password: Stremio's page for the email typed, as its web app opens it (the bare page is a 404) */
     const char *at = strchr(G.email, '@'); if (!G.email[0]) { g_error(0, T("Enter your email")); return; } if (!at || at == G.email || !strchr(at, '.') || strchr(G.email, ' ')) { g_error(0, T("That email doesn\xe2\x80\x99t look right")); return; }
     char u[400]; snprintf(u, sizeof u, "https://www.strem.io/reset-password/%s", G.email); phone_keyboard(0); pplat_open_url(u); return; }
   phone_keyboard(0); pplat_open_url("https://web.stremio.com/#/intro?form=sign-up"); }
+#ifdef SB_IOS
+int sb_login_native_active(void) { return SCR == SCR_LOGIN && !app_overlay; }
+SBNativeLoginState sb_login_native_state(void) {
+  return (SBNativeLoginState){.email = G.email, .error = G.err, .error_field = G.errF, .busy = G.busy};
+}
+void sb_login_native_edit(int field, const char *email) {
+  if (!sb_login_native_active() || G.busy) return;
+  G.field = field == 1;
+  if (email) snprintf(G.email, sizeof G.email, "%s", email);
+  g_changed();
+  app_touch();
+}
+void sb_login_native_submit(const char *email, const char *password) {
+  if (!sb_login_native_active() || G.busy || !email || !password) return;
+  snprintf(G.email, sizeof G.email, "%s", email);
+  snprintf(G.pass, sizeof G.pass, "%s", password);
+  app_touch();
+  go_act(0, 0);
+  memset(G.pass, 0, sizeof G.pass); /* sb_login copies the credentials into the request before returning. */
+}
+void sb_login_native_link(int reset) { if (sb_login_native_active() && !G.busy) link_act(reset, 0); }
+void sb_login_native_skip(void) { if (sb_login_native_active() && !G.busy) go_act(1, 0); }
+static int g_key(int key) {
+  if (key != K_BACK) return 0;
+  if (!ios_login_resign() && !G.busy) app_quit();
+  return 1;
+}
+Screen phLogin = { .enter = g_enter, .key = g_key };
+#else
 void ph_liquid_bubble(float x, float y, float w, float h, float r, float press); void ph_glass_grab_liquid(void);
 /* a field as a line: its words over a hairline that turns the accent while typing in it */
 /* an error under its place: a red dot and a short line, coming in; returns the room it takes */
@@ -829,6 +886,7 @@ static int g_key(int k) { char *f = G.field ? G.pass : G.email;
   if (k == K_BACK) { if (SDL_IsTextInputActive()) { if (f[0]) ted_backspace(g_ed()); else phone_keyboard(0); return 1; } if (phone_keyboard_on()) { phone_keyboard(0); return 1; } /* (the system's own field: it deletes itself; Back puts the keyboard away) */ app_quit(); return 1; }
   if (k == K_OK) { if ((SDL_IsTextInputActive() || phone_keyboard_on()) && !G.field) { G.field = 1; return 1; } go_act(0, 0); return 1; } return 0; } /* (the email's Next: on to the password) */
 Screen phLogin = { g_enter, NULL, g_key, NULL, g_draw, NULL, NULL, g_text, NULL };
+#endif
 
 /* ---- Search as a layer: it fades in over the page you are on, the keyboard comes up with it, Back fades it away ---- */
 static int sOpen;

@@ -90,6 +90,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc) {
 #include "core/app_services.h"
 #ifdef SB_IOS
 #include "phone/ios/native_bridge.h"
+#include "phone/ios/ios.h"
 #endif
 #include "core/best.h"
 #include "core/pace.h"
@@ -441,7 +442,7 @@ int main(int argc, char **argv) {
 #if defined(SB_PHONE) && !defined(__ANDROID__)
       else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && phone_key_event(&e.key)) {} /* a hardware keyboard: the phone's shortcuts, its focus ring, the player's keys first (src/phone/phone.c) */
 #endif
-#ifdef SB_PHONE
+#if defined(SB_PHONE) && !defined(SB_IOS)
       else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_BACKSPACE) { extern void phone_backspace(void); phone_backspace(); } /* the keyboard's delete key, apart from the phone's Back */
 #endif
       else if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) { int k = plat_map_key(&e.key);
@@ -570,6 +571,7 @@ int main(int argc, char **argv) {
       frame++;
       continue;
     }
+    ios_frame_pace();
 #endif
     Uint32 tA = SDL_GetTicks();
     { extern uint32_t hub_frame_clear(uint32_t page, int live); int lv = player_live(); gfx_begin(hub_frame_clear(lv ? RGBA(0, 0, 0, 0) : PAGE, lv)); } /* the video plane shows through the transparent window; All channels covering it all: cleared to its own colour (its base then costs nothing) */
@@ -590,7 +592,10 @@ int main(int argc, char **argv) {
 #else
       app_draw();
 #endif
-      splash_draw(); app_clock_top();
+#ifndef SB_IOS
+      splash_draw();
+#endif
+      app_clock_top();
 #ifndef SB_PHONE
       castlink_draw();
 #endif

@@ -145,7 +145,7 @@ void ios_film_disconnect(UIScene *sc) API_AVAILABLE(ios(13.0)) { if (sc == fScen
 void ios_film_background(UIScene *sc, int on) API_AVAILABLE(ios(13.0)) { if (sc != fScene || fState != 3) return; fBg = on; if (!on) return;
   extern AVPlayer *ios_video_avplayer(void); if (!ios_video_avplayer()) { fCmd |= FC_PAUSE; return; }
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ if (fState == 3 && fBg && !ios_video_pip()) fCmd |= FC_PAUSE; }); }
-/* once a frame (ios_frame_pace), between two of the app's frames */
+/* Called by the application service loop, including while UIKit owns presentation. */
 void ios_film_tick(void) {
   if (!fState && !fCmd) return; int c = fCmd; fCmd = 0;
   if ((c & FC_CLOSE) && player_film_is_away()) player_close_away();

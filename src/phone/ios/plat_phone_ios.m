@@ -361,7 +361,8 @@ static NSArray *key_commands(void) { extern int player_shown(void); NSMutableArr
     [a addObject:kcmd(UIKeyInputEscape, 0, @"Back", 0)]; [a addObject:kcmd(@"w", C, @"Close Player", 0)]; return a; }
   [a addObject:kcmd(@"f", C, @"Search", 0)]; [a addObject:kcmd(@"1", C, @"Home", 0)]; [a addObject:kcmd(@"2", C, @"Library", 0)]; [a addObject:kcmd(@"3", C, @"Downloads", 0)]; [a addObject:kcmd(@"4", C, @"Search", 0)];
   [a addObject:kcmd(@",", C, @"Settings", 0)]; [a addObject:kcmd(@"[", C, @"Back", 0)]; [a addObject:kcmd(@"w", C, @"Close", 0)]; [a addObject:kcmd(UIKeyInputEscape, 0, @"Back", 0)];
-  if (ios_library_visible() || ios_settings_visible() || ios_sidebar_visible() || ios_search_visible()) return a;
+  if (ios_library_visible() || ios_settings_visible() || ios_sidebar_visible() || ios_search_visible() ||
+      ios_downloads_visible() || ios_login_visible()) return a;
   [a addObject:kcmd(UIKeyInputUpArrow, 0, nil, !typing)]; [a addObject:kcmd(UIKeyInputDownArrow, 0, nil, !typing)]; [a addObject:kcmd(UIKeyInputLeftArrow, 0, nil, !typing)]; [a addObject:kcmd(UIKeyInputRightArrow, 0, nil, !typing)]; /* (as SDL's own list: the arrows always reach the app) */
   if (!typing) { [a addObject:kcmd(@"\t", 0, @"Next Item", 1)]; [a addObject:kcmd(@"\t", S, @"Previous Item", 1)]; } /* (Tab moves the app's own ring, not iPadOS's focus) */
   return a; }
@@ -486,8 +487,7 @@ void pplat_tilt(float *x, float *y) { *x = tiltX; *y = tiltY; }
 
 /* ---- the frames kept to the screen's refresh. Showing a frame on iOS does not wait for the screen (as it does on
    Android): the loop would draw 250 frames a second and burn the battery. A display link on a thread of its own counts
-   the screen's refreshes (at its fastest: 120 Hz on a ProMotion screen); once a frame (ios_frame_pace, from the app's
-   tick) the loop waits for the next one. ---- */
+   the screen's refreshes (at its fastest: 120 Hz on a ProMotion screen). Only an OpenGL frame waits for the next one. ---- */
 static pthread_mutex_t vsMu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t vsCv = PTHREAD_COND_INITIALIZER; static unsigned long vsCount; static int vsOn;
 @interface SBVsync : NSObject
 @end
@@ -510,9 +510,8 @@ void ios_gl_guard(void) {
   if ([EAGLContext currentContext] != myGL) { [EAGLContext setCurrentContext:myGL]; if (glSwaps++ < 20) fprintf(stderr, "[ios] another OpenGL context was current on the drawing thread (%d): the app's own put back\n", glSwaps); }
 }
 void ios_frame_pace(void) {
-  ios_beat++; /* (the freeze watch's sign that frames are drawn) */
-  ios_gl_guard(); ios_film_tick(); /* (an iPad's film window: what it asked of the app, between two frames) */
-  static double last, period; double now = CACurrentMediaTime(); if (now - last < 0.002) return; /* (asked twice in one frame: once) */
+  ios_gl_guard();
+  static double last, period; double now = CACurrentMediaTime();
   if (period <= 0) { NSInteger hz = UIScreen.mainScreen.maximumFramesPerSecond; period = 1.0 / (hz > 0 ? hz : 60); }
   if (last > 0 && getenv("SB_DYNRES")) draw_scale_watch(now - last, period); /* (off: on a phone tried it bought no speed and each step re-laid the page out mid-use; SB_DYNRES=1 brings it back) */
   if (vsOn) { pthread_mutex_lock(&vsMu); unsigned long c = vsCount; struct timespec ts; struct timeval tv; gettimeofday(&tv, NULL); long ns = tv.tv_usec * 1000L + 40000000L; /* (40 ms at most: a screen that stopped counting never holds the app) */
