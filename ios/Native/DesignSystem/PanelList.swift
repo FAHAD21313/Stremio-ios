@@ -194,6 +194,8 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         for case let cell as PanelArtworkCell in table.visibleCells { cell.stopLoading() }
     }
 
+    func clearArtworkCache() { artwork.clear() }
+
     func refreshArtwork() {
         guard let artworkURLs else { return }
         for case let cell as PanelArtworkCell in table.visibleCells {

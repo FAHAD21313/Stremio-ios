@@ -504,11 +504,11 @@ int main(int argc, char **argv) {
     applog_heartbeat(app_focused() && !app_behind() && crashrep_power_on()); /* (the freeze watchdog: a pass of the loop; watched only in front, with the focus, the TV on) */
     Uint32 tP0 = SDL_GetTicks(); Uint32 tNet = app_services_pump(1);
     if (app_behind()) { app_tick_behind(dtReal < 0.25f ? dtReal : 0.25f); mem_guard(); if (app_behind()) SDL_WaitEventTimeout(NULL, 100); continue; } /* behind another app (#69): nothing drawn, no pictures, no pace; a key or the focus wakes it at once (and back in front: drawn at once) */
-    img_frame(); Uint32 tI0 = SDL_GetTicks();
+    Uint32 tI0 = SDL_GetTicks();
 #ifdef SB_IOS
     if (!ios_panels_owns_frame())
 #endif
-      img_pump();
+      { img_frame(); img_pump(); }
     Uint32 tImg = SDL_GetTicks() - tI0; static double accPre; double accPreFrame = SDL_GetTicks() - tP0 + tEv; accPre += accPreFrame;
     run_script(script, frame); stress_tick();
 #ifdef SB_PHONE
@@ -563,6 +563,9 @@ int main(int argc, char **argv) {
     ios_library_update(1);
     ios_panels_update(1);
     if (ios_panels_owns_frame()) {
+      mem_guard();
+      /* The covered SDL surface has no frame samples. UIKit owns its display cadence. */
+      accPre = 0; fpsT = SDL_GetTicks(); frames = 0;
       ios_panels_yield();
       frame++;
       continue;

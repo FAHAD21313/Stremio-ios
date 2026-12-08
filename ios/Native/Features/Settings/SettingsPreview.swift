@@ -79,6 +79,8 @@ final class SettingsPreview: UIView {
         currentArt = ""
     }
 
+    func clearArtworkCache() { artwork.clear() }
+
     private func configureLabels() {
         guard let contents else { return }
         if contents.kind == Int32(SB_PREVIEW_SUBTITLES) {

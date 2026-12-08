@@ -172,6 +172,8 @@ private final class SettingsViewController: UIViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
+        preview.clearArtworkCache()
+        list.clearArtworkCache()
         if view.window == nil { preview.pause() }
     }
 
