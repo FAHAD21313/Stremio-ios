@@ -2,8 +2,10 @@
 
 Library and Search use UIKit content, navigation and controls. The iOS binary
 excludes their legacy page renderers. Both still use the C application's
-account data, catalog requests, selection and playback routes. Shared card
-actions, cast discovery and remote control still use their shared presenters.
+account data, catalog requests, selection and playback routes. The shared card
+actions now use a UIKit sheet with the existing action policy, metadata and
+ratings. Cast discovery, detailed remote control and other playback dialogs
+still use their shared presenters.
 
 Library uses the existing filter counts, four sort orders, poster grid and
 viewing badges. Its native cast tray shows the receiver, playback state and

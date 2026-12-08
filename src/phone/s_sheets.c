@@ -177,6 +177,9 @@ void ph_streams_show(const Item *it, const char *vid, const char *epLabel) { int
   ph_sheet_open(&stSheet); S.tok = sb_streams_ex(it->type, vid, part, done, ans, NULL);
 }
 
+#ifdef SB_IOS
+#include "phone/ios/native_bridge.h"
+#endif
 /* ---- the held card's menu ---- */
 #include "screens/player.h"
 /* Play from a card: where it was left (its stream again), else the best fit at once when that is on, else the streams
@@ -198,8 +201,20 @@ static struct { Item it; int n; struct { const char *icon; char label[96]; int w
 enum { A_PLAY, A_RESTART, A_DETAILS, A_LIB, A_SEEN, A_TRAILER, A_STREAMS, A_REVIEWS, A_PICK, A_DL, A_DISMISS, A_CHPLAY, A_CHSTREAMS, A_CHPIN, A_CHFORGET, A_NEWWIN, A_MARKS, A_MORE };
 static void m_add(int what, const char *icon, const char *label) { if (M.n < 20) { M.a[M.n].what = what; M.a[M.n].icon = icon; snprintf(M.a[M.n].label, 96, "%s", label); M.n++; } }
 /* the marks' row (Taste): Love, Like, Not for me as three pills, the one it has lit; a tap marks (the one it has: taken away) */
-static void mk_tap(int m, int b) { (void)b; if (ph_last_press() < M.openAt) return; int was = taste_mark(M.it.id), now = was == m ? TASTE_NONE : m; taste_set_mark(M.it.id, M.it.type, now);
-  pplat_haptic_k(now ? HK_POP : HK_TICK, 0.6f); ph_mark_toast(was, now); ph_sheet_close(); app_refresh_boards(); }
+static void mark_perform(int mark) {
+  const int was = taste_mark(M.it.id), now = was == mark ? TASTE_NONE : mark;
+  taste_set_mark(M.it.id, M.it.type, now);
+  pplat_haptic_k(now ? HK_POP : HK_TICK, 0.6f);
+  ph_mark_toast(was, now);
+  app_refresh_boards();
+}
+#ifndef SB_IOS
+static void mk_tap(int mark, int b) {
+  (void)b;
+  if (ph_last_press() < M.openAt) return;
+  ph_sheet_close();
+  mark_perform(mark);
+}
 static void marks_row(float ry, float rowH, float ry0, float lh) { static const int MK[3] = { TASTE_LOVE, TASTE_LIKE, TASTE_NO }; int cur = taste_mark(M.it.id);
   float x0 = 24, cw = (SB_W - 48) / 3; /* (as the menu's other rows: no box of its own, the same icon and words, its press the rows' light; the one it has in the accent) */
   for (int k = 0; k < 3; k++) { float x = x0 + k * cw; if (app_rtl()) x = SB_W - x - cw; int on = cur == MK[k]; float pk = press_hv(x, ry, cw, rowH);
@@ -207,7 +222,9 @@ static void marks_row(float ry, float rowH, float ry0, float lh) { static const 
     uint32_t c = on ? ph_mark_colour(MK[k]) : WHITE_A(230); const char *nm = taste_mark_name(MK[k]); /* (the one it has in its colour: Love red, Like green, Not for me orange) */ float tw = text_width(nm, F_BODY, 600, 0), tot = 40 + 14 + tw, sx = x + cw / 2 - tot / 2; if (tot > cw - 12) { sx = x + cw / 2 - 20; tw = 0; }
     icon_draw(taste_mark_icon(MK[k]), sx, ry + rowH / 2 - 20, 40, c); if (tw > 0) text_draw(nm, sx + 54, ry + rowH / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 600, on ? c : TXT, 0, 0, ALIGN_START);
     if (ry + rowH > ry0 && ry < ry0 + lh) hit_act(x, ry < ry0 ? ry0 : ry, cw, ry < ry0 ? rowH - (ry0 - ry) : rowH, mk_tap, MK[k], 0); } }
-static void m_act(int i, int b) { (void)b; if (i < 0 || i >= M.n) return; if (ph_last_press() < M.openAt) return; /* the finger that held the card, lifting */ Item it = M.it; int what = M.a[i].what; ph_sheet_close();
+#endif
+static void m_perform(int what) {
+  Item it = M.it;
   switch (what) {
     case A_CHPLAY: app_open_item(&it); break; /* a channel: tuned in (the row it is in, its line-up) */
     case A_CHSTREAMS: ph_streams_pick(&it, it.id, NULL); break;
@@ -229,6 +246,13 @@ static void m_act(int i, int b) { (void)b; if (i < 0 || i >= M.n) return; if (ph
 static void on_mmeta(cJSON *m, void *ud) { (void)m; (void)ud; } /* (cached: the menu reads it as it draws) */
 static char mAge[16]; static unsigned mAgeSess;
 static void on_mage(const Rating *r, void *ud) { if ((unsigned)(uintptr_t)ud != mAgeSess || !r->rating[0]) return; rating_label(r, mAge, sizeof mAge); }
+#ifndef SB_IOS
+static void m_act(int i, int b) {
+  (void)b;
+  if (i < 0 || i >= M.n || ph_last_press() < M.openAt) return;
+  ph_sheet_close();
+  m_perform(M.a[i].what);
+}
 /* the menu: the poster large on the left; beside it the name, the facts (year, length, rating), the age; under them
    the story; then what can be done, Reviews among them. The same wherever a card is held */
 /* a tablet: the menu a popover beside the card held (the card itself lifted out of the dim, as iPadOS), its name, facts and
@@ -277,6 +301,13 @@ static const PhSheet mSheet = { m_draw, NULL, NULL };
 static void m_anchor(void) { mLift = 0; if (!ph_tablet()) return; extern float phHeldR[5]; unsigned app_frame_no(void); /* a tablet: beside the card held (just now), else by the finger */
   if (phHeldR[2] > 4 && app_frame_no() - (unsigned)phHeldR[4] < 4) { ph_sheet_anchor(phHeldR[0], phHeldR[1], phHeldR[2], phHeldR[3]); mLift = 1; return; }
   float x, y, x0, y0; int held; ph_finger(&x, &y, &x0, &y0, &held); ph_sheet_anchor(x0 - 30, y0 - 30, 60, 60); }
+static void show_card_menu(void) {
+  m_anchor();
+  ph_sheet_open(&mSheet);
+}
+#else
+#include "s_card_menu_native.inc"
+#endif
 void ph_menu_show(const Item *it) {
   if (!strcmp(it->type, "collection")) { app_card_shake(); pplat_haptic_k(HK_TICK, 0.5f); return; } /* a collection has no menu (a tap opens it): held, the card shakes softly, nothing more (as the TV) */
   pplat_haptic_k(HK_POP, 1); /* the hold fired: its pop, as the menu opens */
@@ -286,7 +317,7 @@ void ph_menu_show(const Item *it) {
     m_add(A_CHPLAY, "play", T("Play")); m_add(A_CHSTREAMS, "lib_sort", T("Streams"));
     int pn = live_pinned(it->id); m_add(A_CHPIN, pn ? "minus" : "star", T(pn ? "Remove from favorites" : "Add to favorites"));
     if (live_used()) { ItemList b; int in = 0; if (live_band(&b)) { for (int i = 0; i < b.n; i++) if (!strcmp(b.items[i].id, it->id)) in = 1; itemlist_clear(&b); } if (in) m_add(A_CHFORGET, "eyeOff", T("Remove from Live now")); }
-    m_anchor(); ph_sheet_open(&mSheet); return; }
+    show_card_menu(); return; }
   M.it = *it; M.n = 0; M.openAt = app_now(); const cJSON *m = sb_meta_cached(it->type, it->id); if (!m) sb_meta(it->type, it->id, on_mmeta, NULL);
   mAge[0] = 0; mAgeSess++; rating_get(it->type, it->id, on_mage, (void *)(uintptr_t)mAgeSess);
   if (it->ep) m_add(A_STREAMS, "play", T("Streams")); else m_add(A_PLAY, "play", T(it->cw ? "Resume" : "Play"));
@@ -304,7 +335,7 @@ void ph_menu_show(const Item *it) {
   if (trailer_available(m, it->id)) m_add(A_TRAILER, "trailer", T("Trailer"));
   if (!it->ep) m_add(A_REVIEWS, "d_award", T("Reviews"));
   if (it->cw || it->airAt > 0 || it->newEp) m_add(A_DISMISS, "close", T("Dismiss")); /* always the last (as the TV): out of Continue Watching until it is watched or marked again or a newer episode is out; out of Upcoming until the next episode is another */
-  m_anchor(); ph_sheet_open(&mSheet);
+  show_card_menu();
 }
 int cwmenu_open(void) { return ph_sheet_on(); }
 void cwmenu_show(const Item *it) { ph_menu_show(it); }

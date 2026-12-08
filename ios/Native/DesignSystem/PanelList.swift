@@ -123,7 +123,8 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         let selected = row.has(Int32(SB_PANEL_SELECTED))
         let destructive = row.has(Int32(SB_PANEL_DESTRUCTIVE))
         let disabled = row.has(Int32(SB_PANEL_DISABLED))
-        let actionable = !disabled && (row.action != nil || !row.options.isEmpty || row.kind == Int32(SB_PANEL_TOGGLE))
+        let actionable = !disabled && (row.action != nil || !row.options.isEmpty || row.kind == Int32(SB_PANEL_TOGGLE) ||
+                                      row.has(Int32(SB_PANEL_ACTION_ID)))
 
         var content = UIListContentConfiguration.subtitleCell()
         content.text = row.title

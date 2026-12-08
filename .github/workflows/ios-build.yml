@@ -103,11 +103,11 @@ jobs:
           bash tools/ios/build.sh
           bash tools/ios/ipa.sh
           xcrun nm build/ios/StremioOrigin.dbg > "$RUNNER_TEMP/ios-symbols.txt"
-          for feature in library search settings sidebar; do
+          for feature in library search settings sidebar card_menu; do
             grep -Eq "[[:space:]]_sb_native_${feature}_create$" "$RUNNER_TEMP/ios-symbols.txt"
           done
-          if grep -Eq '[[:space:]]_((lib|q|so)_draw|q_draw_tab)$' "$RUNNER_TEMP/ios-symbols.txt"; then
-            echo "Legacy Library or Search drawing code is linked into the iOS app"
+          if grep -Eq '[[:space:]]_((lib|q|so|m)_draw|q_draw_tab|m_pop)$' "$RUNNER_TEMP/ios-symbols.txt"; then
+            echo "A migrated Library, Search or card actions renderer is still linked into the iOS app"
             exit 1
           fi
           reference=(dist/stremio-origin-ios-*.ipa)

@@ -24,7 +24,11 @@ void ph_search_close(void) { search_menu_return = 0; search_layer_close(); }
 void phone_backspace(void) { if (SCR == SCR_LOGIN) ted_backspace(g_ed()); }
 
 int sb_search_active(void) {
-  return ph_search_on() || (SCR == SCR_SEARCH && !app_overlay);
+  return ph_search_on() || sb_card_menu_over_search() || (SCR == SCR_SEARCH && (!app_overlay || sb_card_menu_active()));
+}
+void sb_search_resume_after_action(void) {
+  search_menu_return = 1;
+  search_menu_origin = SCR;
 }
 void sb_search_reconcile(void) {
   if (!search_menu_return) return;
@@ -176,9 +180,6 @@ void sb_search_open(int slot, unsigned revision, int row, int menu, float x, flo
     app_open_item(&copy);
   } else if (strcmp(copy.type, "collection") && app_card_menu_hook) {
     extern void ph_held_at(float x, float y, float w, float h);
-    search_menu_return = 1;
-    search_menu_origin = SCR;
-    search_layer_close();
     ph_held_at(x * SB_W, y * SB_H, width * SB_W, height * SB_H);
     app_card_menu_hook(&copy);
   }

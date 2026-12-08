@@ -16,6 +16,7 @@ typedef struct {
 /* Strings are borrowed on the main thread. A catalog revision validates each result action. */
 int sb_search_active(void);
 void sb_search_reconcile(void);
+void sb_search_resume_after_action(void);
 SBSearchState sb_search_state(void);
 int sb_search_sections(SBSearchSection *sections, size_t capacity);
 void sb_search_section_title(int slot, char *title, size_t capacity);
