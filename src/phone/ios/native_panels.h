@@ -8,7 +8,7 @@ enum {
   SB_PANEL_SELECTED = 1, SB_PANEL_DESTRUCTIVE = 2, SB_PANEL_DISABLED = 4,
   SB_PANEL_CHECK = 8, SB_PANEL_INDENTED = 16, SB_PANEL_REORDER = 32
 };
-enum { SB_NAV_TAB, SB_NAV_TV, SB_NAV_SIDEBAR, SB_NAV_BACK };
+enum { SB_NAV_TAB, SB_NAV_TV, SB_NAV_SIDEBAR, SB_NAV_BACK, SB_NAV_SETTINGS };
 
 typedef struct { const char *v, *lb; } SBPanelOption;
 typedef void (*SBPanelAction)(int, int);
@@ -27,6 +27,16 @@ typedef struct {
 /* Snapshot strings are borrowed only during emit. The existing C app owns its state on the main thread. */
 typedef void (*SBPanelEmit)(void *, const SBPanelRow *);
 void sb_sidebar_snapshot(SBPanelEmit emit, void *context);
+void sb_profiles_snapshot(SBPanelEmit emit, void *context);
+const char *sb_native_notice(void);
+typedef struct {
+  int active, loading, playing, live;
+  double position, duration;
+} SBNativeCastMini;
+enum { SB_CAST_MINI_OPEN, SB_CAST_MINI_TOGGLE, SB_CAST_MINI_STOP };
+SBNativeCastMini sb_cast_mini_snapshot(char *title, size_t title_capacity, char *receiver, size_t receiver_capacity,
+                                       char *art, size_t art_capacity);
+void sb_cast_mini_action(int action);
 void sb_panel_navigate(int route, int argument);
 int sb_sidebar_requested(void);
 int sb_sidebar_available(void);

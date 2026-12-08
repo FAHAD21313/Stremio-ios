@@ -322,13 +322,11 @@ static int toast_kind_of(const char *m) {
 }
 static double toastAt; /* (when the words came: a mark's sign pops in from then) */
 #ifdef SB_IOS
-const char *sb_settings_notice(void) { return toastOn ? toastMsg : ""; }
+const char *sb_native_notice(void) { return toastOn ? toastMsg : ""; }
+const char *sb_settings_notice(void) { return sb_native_notice(); }
 int app_allows_native_library(void) {
-  static double overlay_at = -1;
-  if (app_overlay) overlay_at = NOW;
-  return SCR == SCR_LIB && app_splash_done && !splash_up() &&
-         !app_overlay && NOW - overlay_at > 0.4 && !toastOn && toastA.v < 0.002f &&
-         !player_open() && !player_shown() && !saver_on() && !xin.on && !xmvT.on && !xoutT.on;
+  return SCR == SCR_LIB && app_splash_done && !splash_up() && !app_overlay &&
+         !player_open() && !player_shown() && !saver_on();
 }
 #endif
 void toast(const char *msg, int ms, const char *key) {

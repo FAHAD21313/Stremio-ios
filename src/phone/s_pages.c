@@ -17,7 +17,7 @@
 #include <math.h>
 #include <sys/statvfs.h>
 #ifdef SB_IOS
-#include "phone/ios/native_library.h"
+#include "phone/ios/native_bridge.h"
 static unsigned library_revision;
 #endif
 
@@ -28,7 +28,9 @@ static unsigned library_revision;
 static const char *LF_LB[LNF] = { "All", "Movies", "Series", "In progress", "Watched", "Not watched", "Collections" };
 static const int LF_ORD[LNF] = { 0, 5, 1, 2, 3, 4, 6 }; /* as shown: All, Not watched, then Movies, Series, In progress, Watched */
 static void lib_filter(int a, int b);
+#ifndef SB_IOS
 static void lib_pick(int pos, int b) { lib_filter(LF_ORD[pos], b); }
+#endif
 static const char *LS_KEY[4] = { "added", "watched", "az", "year" };
 static const char *LS_LB[4] = { "Recently added", "Recently watched", "A\xe2\x80\x93Z", "Newest" };
 typedef struct { Item it; double added, seen; int year, cw, done; } LibIt;
@@ -94,21 +96,19 @@ static void lib_filter(int a, int b) {
   lib_build(); timer_start(&L.sw, 0.34f);
 }
 static void sort_pick(int i) { if (i < 0 || i > 3) return; store_set("libSort", LS_KEY[i]); lib_build(); timer_start(&L.sw, 0.34f); L.swDir = 0; }
+#ifndef SB_IOS
 static void sort_act(int a, int b) { (void)a; (void)b; const char *o[4]; for (int i = 0; i < 4; i++) o[i] = T(LS_LB[i]); choices_open(T("Order"), o, 4, lib_sort_key(), sort_pick); }
 static void lib_focus(int a, int i) { (void)a; L.fi = i; if (i >= 0 && i < L.shown.n) { accent_tint_fetch(L.shown.items[i].id, L.shown.items[i].poster, L.shown.items[i].logo); ph_logo_ahead(&L.shown.items[i]); } }
+#endif
 static void lib_enter(const void *p) { (void)p; bg_clear(); extern int app_entered_by_swipe; if (!app_entered_by_swipe || !L.all || L.lib != lib_version()) lib_build(); L.sw.on = 0; } /* (swiped to: already built and on screen as it is) */
 static void lib_tick(float dt) { timer_tick(&L.sw, dt); if (L.lib != lib_version()) lib_build(); else if (L.all) lib_colls(); }
+#ifndef SB_IOS
 static void lib_draw(void) {
   if (!L.all || L.lib != lib_version()) lib_build(); /* (drawn before it is entered: a page swiped in shows its titles, not an empty grid that fills on landing) */
-  int native = 0;
-#ifdef SB_IOS
-  extern int phGhost;
-  native = !phGhost && SCR == SCR_LIB && ios_library_visible();
-  if (native) { float pos = ios_library_scroll_position(); L.v = (Scroll){.pos = pos, .max = fmaxf(pos, L.v.max)}; }
-#endif
-  if (!native) { ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1); scroll_tick(&L.v); }
+  ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1);
+  scroll_tick(&L.v);
   float y = INS_T + 200 - L.v.pos; int tb = ph_tablet(); /* (under the header) */
-  if (!native) {
+  {
     float sk = L.sw.on ? ease_apply(EASE_OUT, timer_x(&L.sw)) : 1; gfx_opacity_push(0.2f + 0.8f * sk); gfx_offset_push(110 * L.swDir * (1 - sk), L.swDir ? 0 : 30 * (1 - sk));
     if (tb && (!sb_signed_in() || !L.shown.n)) { float cy = y + fmaxf(220, (SB_H - y) * 0.3f); /* a tablet: in the middle, its sign over it */
       ph_empty(cy, !sb_signed_in() ? "ph_user" : "ph_lib", !sb_signed_in() ? T("Library") : L.nall ? T("Nothing here yet") : T("Your library is empty."), !sb_signed_in() ? T("Sign in to keep your Library and where you stopped, the same as on your TV.") : L.nall ? T("Try another filter") : NULL); y = cy + 330; }
@@ -144,6 +144,7 @@ static void lib_draw(void) {
   if (tb) { gfx_opacity_pop(); gfx_clip_pop(); }
   ctx_row(lib_pick); for (int p = 0; p < LNF; p++) { int i = LF_ORD[p]; snprintf(L.lbl[p], sizeof L.lbl[p], "%s  %d", T(LF_LB[i]), L.counts[i]); ctx_add(L.lbl[p], i == L.filter); } ctx_pinned(); /* (the Library's filters stay put) */
 }
+#endif
 /* the Library's sections for a tablet's sidebar: their names as shown, the one chosen, how many (once built) */
 int ph_lib_section_n(void) { return LNF; }
 const char *ph_lib_section(int p, int *on, char *count, int cap) { int i = LF_ORD[p]; *on = i == L.filter; if (L.all) snprintf(count, cap, "%d", L.counts[i]); else count[0] = 0; return T(LF_LB[i]); }
@@ -157,8 +158,21 @@ static const Item *lib_focused(void) { return L.fi >= 0 && L.fi < L.shown.n ? &L
 #ifdef SB_IOS
 SBLibraryState sb_library_state(void) {
   int signed_in = sb_signed_in();
-  return (SBLibraryState){library_revision, signed_in ? L.shown.n : 0, L.filter};
+  return (SBLibraryState){library_revision, signed_in ? L.shown.n : 0, L.filter,
+    lib_sort_key(), signed_in, L.nall, ph_grid_cols(), PAD / SB_W, 14 / SB_W};
 }
+int sb_library_filter_count(void) { return LNF; }
+const char *sb_library_filter_title(int filter, int *count, int *selected) {
+  if (filter < 0 || filter >= LNF) return "";
+  const int key = LF_ORD[filter];
+  *count = L.counts[key];
+  *selected = L.filter == key;
+  return T(LF_LB[key]);
+}
+void sb_library_filter_select(int filter) { if (SCR == SCR_LIB && !app_overlay) ph_lib_section_go(filter); }
+int sb_library_order_count(void) { return 4; }
+const char *sb_library_order_title(int order) { return order >= 0 && order < 4 ? T(LS_LB[order]) : ""; }
+void sb_library_order_select(int order) { if (SCR == SCR_LIB && !app_overlay) sort_pick(order); }
 static const Item *library_row(unsigned revision, int row) {
   return revision == library_revision && row >= 0 && row < L.shown.n && sb_signed_in() ? &L.shown.items[row] : NULL;
 }
@@ -455,19 +469,61 @@ static void dl_draw(void) {
 static void dl_settings_act(int a, int b) { (void)a; (void)b; void ph_settings_downloads(void); ph_settings_downloads(); app_go(SCR_SET, NULL, 0); }
 static int dl_key(int k) { if (k == K_BACK && selMode) { selMode = 0; nSel = 0; return 1; } if (k == K_BACK) { app_go(SCR_HOME, NULL, 1); return 1; } if (k == K_CH_UP) { scroll_top(&dlV); return 1; } return 0; }
 Screen phDl = { dl_enter, NULL, dl_key, NULL, dl_draw, NULL, NULL, NULL, NULL };
+#ifdef SB_IOS
+Screen phLib = { .enter = lib_enter, .key = lib_key, .tick = lib_tick, .focused = lib_focused };
+#else
 Screen phLib = { lib_enter, NULL, lib_key, lib_tick, lib_draw, lib_focused, NULL, NULL, NULL };
+#endif
 
 /* ---- Search ---- */
+#ifndef SB_IOS
 static float g_q_link(float xr, float y, const char *label, HitFn act) { float w = text_width(label, F_SMALL + 1, 700, 0), h = 60, x0 = xr - w; int pr = press_k(x0 - 14, y, w + 28, h) > 0.3f; /* quiet words to tap, at the end of a line */
   text_draw(label, x0, y + h / 2 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 700, pr ? WHITE_A(255) : ACC2, 0, 0, ALIGN_LEFT); hit_act(x0 - 14, y, w + 28, h, act, 0, 0); return w; }
+#endif
 #define MAXQ 12
 static struct { char q[160]; double typedAt; int asked, sugAsked, editing; CatalogDef defs[MAXQ]; ItemList res[MAXQ]; int nd, got; char sug[6][128]; int nsug; ItemList sugItems; unsigned gen; Scroll v; int fr, fi; } Q;
-static void q_got(ItemList *l, int cached, void *ud) { (void)cached; unsigned t = (unsigned)(uintptr_t)ud; if ((t >> 8) != (Q.gen & 0xffffff) || !l) { if (l) itemlist_free(l); return; } int k = t & 255; if (k < Q.nd) { itemlist_clear(&Q.res[k]); Q.res[k] = *l; free(l); Q.got++; } else itemlist_free(l); }
-static void q_sug(ItemList *l, char names[6][128], int nn, void *ud) { if ((unsigned)(uintptr_t)ud != Q.gen) { if (l) itemlist_free(l); return; } Q.nsug = nn > 6 ? 6 : nn; for (int i = 0; i < Q.nsug; i++) snprintf(Q.sug[i], 128, "%s", names[i]); itemlist_clear(&Q.sugItems); if (l) { Q.sugItems = *l; free(l); } }
+static unsigned search_answers;
+#ifdef SB_IOS
+static unsigned search_revision, search_focus, search_result_serial, search_catalog_revision[MAXQ];
+static Scr search_menu_origin;
+static int search_menu_return;
+#else
 static Scroll qS[MAXQ];
+#endif
+static void q_got(ItemList *l, int cached, void *ud) {
+  (void)cached;
+  const unsigned token = (unsigned)(uintptr_t)ud;
+  const unsigned slot = token & 255;
+  if ((token >> 8) != (Q.gen & 0xffffff) || !l || slot >= (unsigned)Q.nd) {
+    itemlist_free(l);
+    return;
+  }
+  itemlist_clear(&Q.res[slot]);
+  Q.res[slot] = *l;
+  free(l);
+  const unsigned bit = 1u << slot;
+  if (!(search_answers & bit)) { search_answers |= bit; Q.got++; }
+#ifdef SB_IOS
+  search_catalog_revision[slot] = ++search_result_serial;
+  search_revision++;
+#endif
+}
+static void q_sug(ItemList *l, char names[6][128], int nn, void *ud) {
+  if ((unsigned)(uintptr_t)ud != Q.gen) { itemlist_free(l); return; }
+  Q.nsug = nn > 6 ? 6 : nn;
+  for (int i = 0; i < Q.nsug; i++) snprintf(Q.sug[i], 128, "%s", names[i]);
+  itemlist_clear(&Q.sugItems);
+  if (l) { Q.sugItems = *l; free(l); }
+#ifdef SB_IOS
+  search_revision++;
+#endif
+}
 /* a link instead of words (a stream's address, http or https, or a magnet link): one card, it plays as it is, nothing
    searched (as the TVs' Search, LG main 9ba2484c). The link button beside the field takes the one copied */
-static char qLink[2100]; static int qLinkHint; static TEd qE; /* (the field's editor, defined below) */
+static char qLink[2100]; static int qLinkHint;
+#ifndef SB_IOS
+static TEd qE;
+#endif /* (the field's editor, defined below) */
 static int is_link(const char *s) { while (*s == ' ') s++; return !strncasecmp(s, "http://", 7) || !strncasecmp(s, "https://", 8) || !strncasecmp(s, "magnet:", 7); }
 static void link_take(const char *u) { while (*u == ' ') u++; snprintf(qLink, sizeof qLink, "%s", u); char *e = qLink + strlen(qLink); while (e > qLink && (e[-1] == ' ' || e[-1] == '\n' || e[-1] == '\r' || e[-1] == '\t')) *--e = 0; }
 /* what a link is called: a magnet's name (dn=), else its file's name, else its site */
@@ -487,6 +543,7 @@ static void play_link(void) {
   snprintf(st.title, sizeof st.title, "%s", nm); snprintf(st.name, sizeof st.name, "%s", T("Link"));
   fprintf(stderr, "[search] a link played (%s)\n", st.p2p ? "torrent" : "address"); Q.editing = 0; phone_keyboard(0); search_layer_close();
   player_next_art(nm, "", "", ""); player_play_at(&st, "movie", "link", "link", 0); }
+#ifndef SB_IOS
 /* the field holds a link: the whole one (a long one pasted is cut in the field: the copied one it began from) */
 static void link_sync(void) { if (!is_link(Q.q)) { if (qLink[0] && !qLinkHint) qLink[0] = 0; return; } qLinkHint = 0; const char *q = Q.q; while (*q == ' ') q++;
   if (qLink[0] && !strncmp(qLink, q, strlen(q))) return;
@@ -498,31 +555,86 @@ static void link_btn_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_TIC
   else { Q.q[0] = 0; qE.cur = qE.anc = qE.len = 0; qLink[0] = 0; qLinkHint = 1; Q.editing = 1; phone_keyboard(1); } /* (none copied: the field opens for one, saying so) */
   if (c) SDL_free(c); }
 static void link_card_act(int a, int b) { (void)a; (void)b; play_link(); }
-static void q_ask(void) { for (int i = 0; i < Q.nd; i++) itemlist_clear(&Q.res[i]); Q.nd = Q.got = 0; Q.gen++; memset(qS, 0, sizeof qS); /* (a tablet's shelves: back to their starts) */ if (!Q.q[0] || is_link(Q.q)) Q.nsug = 0; itemlist_clear(&Q.sugItems); /* (the suggestions already shown stay) */ if (!Q.q[0] || is_link(Q.q)) return; /* (a link: its card, nothing searched) */
-  Q.nd = sb_search_defs(Q.q, Q.defs, MAXQ); fprintf(stderr, "[search] asked: %d catalogs\n", Q.nd); for (int i = 0; i < Q.nd; i++) sb_catalog(&Q.defs[i], q_got, (void *)(uintptr_t)(((Q.gen & 0xffffff) << 8) | i)); if (!Q.sugAsked) { Q.sugAsked = 1; sb_suggest(Q.q, q_sug, (void *)(uintptr_t)Q.gen); } }
-/* the suggestions on their own, as soon as the typing pauses a moment: long before the posters */
-static unsigned sugGen; static void q_sug_only(ItemList *l, char names[6][128], int nn, void *ud) { if ((unsigned)(uintptr_t)ud != sugGen) { if (l) itemlist_free(l); return; } Q.nsug = nn > 6 ? 6 : nn; for (int i = 0; i < Q.nsug; i++) snprintf(Q.sug[i], 128, "%s", names[i]); itemlist_free(l); }
-static void q_changed(void) { Q.typedAt = app_now(); Q.asked = 0; Q.sugAsked = 0; } /* (typed in the system's own field) */
-static TEd qE; static TEd *q_ed(void) { if (!qE.s) { qE.s = Q.q; qE.cap = sizeof Q.q; qE.kind = TED_SEARCH; qE.changed = q_changed; } return &qE; }
-static void q_text(const char *t) { ted_insert(q_ed(), t); Q.typedAt = app_now(); Q.asked = 0; Q.sugAsked = 0; }
+#endif
+static void q_reset_catalogs(void) {
+  for (int i = 0; i < Q.nd; i++) itemlist_clear(&Q.res[i]);
+  Q.nd = Q.got = 0;
+  Q.gen++;
+  search_answers = 0;
+  itemlist_clear(&Q.sugItems);
+#ifdef SB_IOS
+  search_revision++;
+#else
+  memset(qS, 0, sizeof qS);
+#endif
+}
+static void q_ask(void) {
+  q_reset_catalogs();
+  if (!Q.q[0] || is_link(Q.q)) { Q.nsug = 0; return; }
+  Q.nd = sb_search_defs(Q.q, Q.defs, MAXQ);
+  fprintf(stderr, "[search] asked: %d catalogs\n", Q.nd);
+  for (int i = 0; i < Q.nd; i++) sb_catalog(&Q.defs[i], q_got, (void *)(uintptr_t)(((Q.gen & 0xffffff) << 8) | i));
+  if (!Q.sugAsked) { Q.sugAsked = 1; sb_suggest(Q.q, q_sug, (void *)(uintptr_t)Q.gen); }
+}
+static unsigned sugGen;
+static void q_sug_only(ItemList *l, char names[6][128], int nn, void *ud) {
+  if ((unsigned)(uintptr_t)ud == sugGen) {
+    Q.nsug = nn > 6 ? 6 : nn;
+    for (int i = 0; i < Q.nsug; i++) snprintf(Q.sug[i], 128, "%s", names[i]);
+#ifdef SB_IOS
+    search_revision++;
+#endif
+  }
+  itemlist_free(l);
+}
+static void q_tick(float dt) {
+  (void)dt;
+#ifndef SB_IOS
+  link_sync();
+#endif
+  if (qLink[0] && !qLinkHint) { Q.sugAsked = Q.asked = 1; Q.nsug = 0; return; }
+  if (!Q.sugAsked && Q.q[0] && app_now() - Q.typedAt > 0.12) {
+    Q.sugAsked = 1;
+    sb_suggest(Q.q, q_sug_only, (void *)(uintptr_t)++sugGen);
+  }
+  if (!Q.asked && Q.q[0] && app_now() - Q.typedAt > 0.45) { Q.asked = 1; q_ask(); }
+}
+static void q_enter(const void *p) {
+  (void)p;
+  bg_clear();
+  Q.fr = -1;
+  if (!Q.q[0]) {
+#ifdef SB_IOS
+    search_focus++;
+#else
+    Q.editing = 1; phone_keyboard(1);
+#endif
+  }
+}
+static void q_leave(void) { phone_keyboard(0); Q.editing = 0; }
+static void q_recent_add(const char *q);
+#ifndef SB_IOS
+static void q_changed(void) { Q.typedAt = app_now(); Q.asked = 0; Q.sugAsked = 0; }
+static TEd *q_ed(void) { if (!qE.s) { qE.s = Q.q; qE.cap = sizeof Q.q; qE.kind = TED_SEARCH; qE.changed = q_changed; } return &qE; }
+static void q_text(const char *t) { ted_insert(q_ed(), t); q_changed(); }
 static void field_act(int a, int b) { (void)a; (void)b; Q.editing = 1; phone_keyboard(1); }
 static void clear_act(int a, int b) { (void)a; (void)b; Q.q[0] = 0; qLink[0] = 0; qLinkHint = 0; q_ask(); Q.editing = 1; phone_keyboard(1); }
-static void q_recent_add(const char *q);
 static void sug_act(int i, int b) { (void)b; if (i < Q.nsug) { snprintf(Q.q, sizeof Q.q, "%s", Q.sug[i]); q_recent_add(Q.q); Q.asked = 1; q_ask(); Q.editing = 0; phone_keyboard(0); } }
 static void q_focus(int r, int i) { Q.fr = r; Q.fi = i; if (r >= 0 && r < Q.nd && i < Q.res[r].n) accent_tint_fetch(Q.res[r].items[i].id, Q.res[r].items[i].poster, Q.res[r].items[i].logo); }
-static void q_enter(const void *p) { (void)p; bg_clear(); Q.fr = -1; if (!Q.q[0]) { Q.editing = 1; phone_keyboard(1); } }
-static void q_leave(void) { phone_keyboard(0); Q.editing = 0; }
-static void q_tick(float dt) { (void)dt; link_sync(); if (qLink[0] && !qLinkHint) { Q.sugAsked = Q.asked = 1; Q.nsug = 0; return; } if (!Q.sugAsked && Q.q[0] && app_now() - Q.typedAt > 0.12) { Q.sugAsked = 1; sugGen++; sb_suggest(Q.q, q_sug_only, (void *)(uintptr_t)sugGen); } /* the words first */
-  if (!Q.asked && Q.q[0] && app_now() - Q.typedAt > 0.45) { Q.asked = 1; q_ask(); } }
 static void so_key_back(void);
 static void close_act(int a, int b) { (void)a; (void)b; so_key_back(); }
-/* what was searched (asked with Return, a suggestion or a result opened): the latest first, eight kept, per profile.
-   Kept on every device; a tablet's Search shows them before anything is typed */
+#endif
+/* Recent searches are profile-scoped and newest first. */
 static void q_recent_add(const char *q) { if (!q || !q[0]) return; cJSON *a = cJSON_CreateArray(); cJSON_AddItemToArray(a, cJSON_CreateString(q)); const cJSON *o = store_node("searchRecent"), *x;
   if (cJSON_IsArray(o)) cJSON_ArrayForEach(x, o) { if (cJSON_GetArraySize(a) >= 8) break; if (cJSON_IsString(x) && strcasecmp(x->valuestring, q)) cJSON_AddItemToArray(a, cJSON_CreateString(x->valuestring)); }
-  store_set_node("searchRecent", a); }
+  store_set_node("searchRecent", a);
+#ifdef SB_IOS
+  search_revision++;
+#endif
+}
 static int rec_n(void) { const cJSON *o = store_node("searchRecent"); return cJSON_IsArray(o) ? cJSON_GetArraySize(o) : 0; }
 static const char *rec_get(int i) { const cJSON *x = cJSON_GetArrayItem(store_node("searchRecent"), i); return cJSON_IsString(x) ? x->valuestring : ""; }
+#ifndef SB_IOS
 static void rec_act(int i, int b) { if (i < 0 || i >= rec_n()) return; if (b) { cJSON *a = cJSON_CreateArray(); for (int j = 0; j < rec_n(); j++) if (j != i) cJSON_AddItemToArray(a, cJSON_CreateString(rec_get(j))); store_set_node("searchRecent", a); pplat_haptic_k(HK_PICK, 0.5f); return; } /* (its x: that one goes) */
   snprintf(Q.q, sizeof Q.q, "%s", rec_get(i)); ted_reset(q_ed()); q_recent_add(Q.q); Q.asked = 1; Q.sugAsked = 1; Q.nsug = 0; q_ask(); Q.editing = 0; phone_keyboard(0); }
 static void rec_clear(int a, int b) { (void)a; (void)b; store_set_node("searchRecent", cJSON_CreateArray()); pplat_haptic_k(HK_PICK, 0.6f); }
@@ -622,6 +734,9 @@ static int q_key(int k) {
   return 0; }
 static const Item *q_focused(void) { return Q.fr >= 0 && Q.fr < Q.nd && Q.fi < Q.res[Q.fr].n ? &Q.res[Q.fr].items[Q.fi] : NULL; }
 Screen phSearch = { q_enter, q_leave, q_key, q_tick, q_draw, q_focused, NULL, q_text, NULL };
+#else
+Screen phSearch = { .enter = q_enter, .leave = q_leave, .tick = q_tick };
+#endif
 
 /* ---- sign-in ---- */
 static struct { char email[128], pass[128]; int field, busy, errF; double errAt; char err[200]; } G; /* errF: where the error shows: 0 under Email, 1 under Password, 2 under Continue */
@@ -716,12 +831,26 @@ static int g_key(int k) { char *f = G.field ? G.pass : G.email;
 Screen phLogin = { g_enter, NULL, g_key, NULL, g_draw, NULL, NULL, g_text, NULL };
 
 /* ---- Search as a layer: it fades in over the page you are on, the keyboard comes up with it, Back fades it away ---- */
-static Tween sA; static int sOpen;
+static int sOpen;
+#ifndef SB_IOS
+static Tween sA;
+#endif
+static void search_layer_close(void) {
+  extern Screen searchLayer;
+  if (app_overlay != &searchLayer) return;
+  sOpen = 0;
+#ifndef SB_IOS
+  tween_set(&sA, 0);
+#endif
+  app_overlay = NULL;
+}
+#ifdef SB_IOS
+#include "s_search_native.inc"
+#else
 static int so_key(int k) {
   if (k == K_BACK) { sOpen = 0; Q.editing = 0; phone_keyboard(0); tween_to(&sA, 0, 0.2f, EASE_CSS_EASE); return 1; }
   if (k == K_OK && !Q.editing && Q.fr >= 0 && Q.fr < Q.nd && Q.fi < Q.res[Q.fr].n) { Item it = Q.res[Q.fr].items[Q.fi]; q_recent_add(Q.q); sOpen = 0; phone_keyboard(0); tween_set(&sA, 0); app_overlay = NULL; app_open_item(&it); return 1; }
   return q_key(k); }
-static void search_layer_close(void) { extern Screen searchLayer; if (app_overlay != &searchLayer) return; sOpen = 0; tween_set(&sA, 0); app_overlay = NULL; }
 static void so_tick(float dt) { tween_tick(&sA, dt); q_tick(dt); if (!sOpen && sA.v <= 0.001f) { extern Screen searchLayer; if (app_overlay == &searchLayer) app_overlay = NULL; } }
 static void so_draw(void) {
   float a = sA.v; if (a <= 0.001f) return; hit_shield(0, 0, SB_W, SB_H);
@@ -745,3 +874,5 @@ void phone_backspace(void) {
   if (sOpen) { if (Q.q[0]) { ted_backspace(q_ed()); Q.typedAt = app_now(); Q.asked = 0; Q.sugAsked = 0; } return; }
   if (SCR == SCR_LOGIN) ted_backspace(g_ed());
 }
+
+#endif

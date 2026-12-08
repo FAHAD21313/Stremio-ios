@@ -1,7 +1,7 @@
 #import <UIKit/UIKit.h>
 #include "core/app.h"
 #include "phone/ios/ios.h"
-#include "phone/ios/native_panels.h"
+#include "phone/ios/native_bridge.h"
 #include "screens/player.h"
 #include "screens/saver.h"
 #include "screens/splash.h"
@@ -9,11 +9,15 @@
 extern void *sb_native_settings_create(void);
 extern void sb_native_settings_update(void *controller, int page);
 extern void sb_native_settings_pause(void *controller);
+extern void *sb_native_search_create(void);
+extern void sb_native_search_update(void *controller);
+extern void sb_native_search_pause(void *controller);
 extern void *sb_native_sidebar_create(void);
 extern void sb_native_sidebar_update(void *controller, int newly_opened);
 
 static UIViewController *settings;
 static UIViewController *sidebar;
+static UIViewController *search;
 
 static void mount(UIViewController *controller, UIViewController *host) {
   [host addChildViewController:controller];
@@ -31,30 +35,44 @@ static void unmount(UIViewController *controller) {
 
 int ios_settings_visible(void) { return settings.parentViewController != nil; }
 int ios_sidebar_visible(void) { return sidebar.parentViewController != nil; }
+int ios_search_visible(void) { return search.parentViewController != nil; }
 
 int ios_panels_owns_frame(void) {
   if (saver_on() || player_open() || player_shown()) return 0;
   return (ios_settings_visible() && sb_settings_page() >= 0 && !app_overlay) ||
+         (ios_search_visible() && sb_search_active()) ||
+         (ios_library_visible() && app_allows_native_library()) ||
          (ios_sidebar_visible() && sb_sidebar_requested());
 }
 
 void ios_panels_update(int foreground) {
   @autoreleasepool {
     UIViewController *host = foreground ? ios_vc() : nil;
+    if (foreground) sb_search_reconcile();
     int page = sb_settings_page();
     int ready = host && app_splash_done && !splash_up() && !player_open() && !player_shown() && !saver_on();
     if (ios_settings_visible() && (!ready || page < 0 || app_overlay || settings.parentViewController != host)) {
       sb_native_settings_pause((__bridge void *)settings);
       unmount(settings);
     }
+    int should_show_search = ready && sb_search_active();
+    if (ios_search_visible() && (!should_show_search || search.parentViewController != host)) {
+      sb_native_search_pause((__bridge void *)search);
+      unmount(search);
+    }
     if (!ready || !sb_sidebar_requested() || host.presentedViewController ||
         sidebar.parentViewController != host) unmount(sidebar);
     if (!ready) return;
 
-    if (page >= 0 && !app_overlay) {
+    if (page >= 0 && !app_overlay && !should_show_search) {
       if (!settings) settings = (__bridge_transfer UIViewController *)sb_native_settings_create();
       if (!settings.parentViewController) mount(settings, host);
       sb_native_settings_update((__bridge void *)settings, page);
+    }
+    if (should_show_search) {
+      if (!search) search = (__bridge_transfer UIViewController *)sb_native_search_create();
+      if (!search.parentViewController) mount(search, host);
+      sb_native_search_update((__bridge void *)search);
     }
     if (sb_sidebar_requested() && !host.presentedViewController) {
       if (!sidebar) sidebar = (__bridge_transfer UIViewController *)sb_native_sidebar_create();

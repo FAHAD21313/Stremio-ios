@@ -1,18 +1,16 @@
-# Native Library on iOS
+# Native iOS interface
 
-The Library tab in the main app uses a Swift collection view for posters. The existing
-title, filter chips, order sheet and empty states use the same layout on both renderers.
-The C Library owns filters, counts, sorting, collections, progress and profile-scoped data.
-Selecting a poster calls the existing title or playback route. Press and hold a title,
-or right-click it, to open the existing card actions. VoiceOver exposes them as a custom action.
+Library and Search use UIKit content, navigation and controls. The iOS binary
+excludes their legacy page renderers. Both still use the C application's
+account data, catalog requests, selection and playback routes. Shared card
+actions, cast discovery and remote control still use their shared presenters.
 
-The surrounding app navigation, sheets, player and sidebars still use their existing
-controllers. Library yields to them during overlays and transitions, detaches from the
-host when leaving the tab and keeps its scroll position on return. Use `SB_LEGACY_LIBRARY=1` in a development launch to
-compare the previous renderer in the same app. Artwork uses the existing C fetch and
-disk cache policy. Downsampling and fetch run on bounded workers with a decoded memory
-cache. The app pumps the same C services in foreground and background order independently
-of Library's render code.
+Library uses the existing filter counts, four sort orders, poster grid and
+viewing badges. Its native cast tray shows the receiver, playback state and
+progress. Search supports the same catalog grouping, suggestions, profile-scoped
+recent searches and direct links. A catalog revision protects each result tap
+or hold against a late response for a previous edit. Poster decoding and image
+fetches use bounded workers.
 
 Run `bash tests/iosservices/run.sh` to exercise service dispatch order, HTTP and file
 callbacks, and disk persistence without starting SDL. Run **iOS IPA** manually from
@@ -21,6 +19,9 @@ number>**. CI omits private integration keys.
 
 ## Device acceptance
 
+- Verify Search with slow and fast typing, changing the query while add-ons
+  answer, mixed catalog types, empty and failed results, clearing or deleting
+  recent entries, paste and Return, keyboard dismissal, and holding a result.
 - Compare the seven Library filters and their counts, all four sort orders, empty
   states, playback and download marks, and collection cards with the previous Nightly.
 - Open titles, return to the same position, and check the shared card menu, including

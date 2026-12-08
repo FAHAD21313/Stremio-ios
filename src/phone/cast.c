@@ -1044,6 +1044,48 @@ static void morph_art(float e, float x, float y, float h) { /* its picture: from
   gfx_rrect_h(fx, fy, fw * 0.45f, fh, r, BLACK_A((int)(120 * e)), BLACK_A(0)); gfx_clip_pop(); }
 int cast_mini_want(void) { if (rmOpen) return 0; pthread_mutex_lock(&mu); int on = CX.st == CX_READY && (!strcmp(CX.ts, "playing") || !strcmp(CX.ts, "paused") || !strcmp(CX.ts, "loading") || !strcmp(CX.ts, "choosing")); /* (choosing: the TV finding the best stream, the title and picture are the phone's own; error, ended, idle: gone) */ pthread_mutex_unlock(&mu); return on && castId[0]; }
 static void mini_open(int a, int b) { (void)a; (void)b; rm_open(); }
+#ifdef SB_IOS
+#include "phone/ios/native_panels.h"
+SBNativeCastMini sb_cast_mini_snapshot(char *title, size_t title_capacity, char *receiver, size_t receiver_capacity,
+                                       char *art, size_t art_capacity) {
+  SBNativeCastMini snapshot = {0};
+  if (!cast_mini_want()) return snapshot;
+  snapshot.active = 1;
+  pthread_mutex_lock(&mu);
+  snapshot.playing = !strcmp(CX.ts, "playing");
+  snapshot.loading = !strcmp(CX.ts, "loading") || !strcmp(CX.ts, "choosing");
+  snapshot.duration = CX.dur;
+  snapshot.position = CX.pos;
+  if (snapshot.playing && CX.posAt > 0) snapshot.position += now_s() - CX.posAt;
+  snprintf(title, title_capacity, "%s", CX.title);
+  snprintf(receiver, receiver_capacity, "%s", CX.name);
+  pthread_mutex_unlock(&mu);
+  if (snapshot.duration > 0 && snapshot.position > snapshot.duration) snapshot.position = snapshot.duration;
+  snapshot.live = live_type(castType);
+  const cJSON *meta = castId[0] ? sb_meta_cached(castType, castId) : NULL;
+  static char requested[128];
+  char key[128];
+  snprintf(key, sizeof key, "%s:%s", castType, castId);
+  if (!meta && castId[0] && strcmp(key, requested)) {
+    snprintf(requested, sizeof requested, "%s", key);
+    sb_meta(castType, castId, rm_meta_cb, NULL);
+  }
+  if (title_capacity && !title[0]) snprintf(title, title_capacity, "%s", js_str(meta, "name", ""));
+  const LiveCh *channel = snapshot.live ? rm_live_ch() : NULL;
+  snprintf(art, art_capacity, "%s", js_str(meta, "background", js_str(meta, "poster",
+    channel ? (channel->poster[0] ? channel->poster : channel->logo) : "")));
+  return snapshot;
+}
+void sb_cast_mini_action(int action) {
+  if (!cast_mini_want()) return;
+  app_touch();
+  switch (action) {
+    case SB_CAST_MINI_OPEN: mini_open(0, 0); break;
+    case SB_CAST_MINI_TOGGLE: rm_play(0, 0); break;
+    case SB_CAST_MINI_STOP: rm_stop_home(0, 0); break;
+  }
+}
+#endif
 void cast_mini_content(float x, float y, float w, float h) {
   pthread_mutex_lock(&mu); char ts[16], title[200], name[96]; snprintf(ts, sizeof ts, "%s", CX.ts); snprintf(title, sizeof title, "%s", CX.title); snprintf(name, sizeof name, "%s", CX.name); double pos = CX.pos, dur = CX.dur, at = CX.posAt; pthread_mutex_unlock(&mu);
   int playing = !strcmp(ts, "playing"); if (playing && at > 0) pos += now_s() - at; if (dur > 0 && pos > dur) pos = dur;
