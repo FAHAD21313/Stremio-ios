@@ -34,6 +34,137 @@ static void panel_options(SettingsRows rows, const char *title, const char *symb
                                       .symbol = symbol, .argument = selection, .key = key,
                                       .options = options, .option_count = count});
 }
+
+enum { D_ADDON_ADD = P_N, D_ADDON_DETAILS, D_PLAYERS, D_DELETE_DOWNLOADS, D_LOGS, D_NEWS };
+static int nativeDialog;
+static char nativeAddonKey[SB_ADDON_BASE];
+int ph_whatsnew_native_load(void);
+void ph_whatsnew_native_rows(SBPanelEmit emit, void *context);
+void ph_whatsnew_native_seen(void);
+
+static int native_settings_close_dialog(void) {
+  if (!nativeDialog) return 0;
+  if (nativeDialog == D_NEWS) ph_whatsnew_native_seen();
+  nativeDialog = 0;
+  return 1;
+}
+static void panel_dialog_close(int a, int b) {
+  (void)a; (void)b;
+  native_settings_close_dialog();
+}
+static void panel_dialog_open(int dialog, int unused) {
+  (void)unused;
+  if (dialog == D_PLAYERS) xp_load();
+  if (dialog == D_LOGS) { LG.state = 2; LG.out[0] = 0; }
+  if (dialog == D_NEWS && !ph_whatsnew_native_load()) return;
+  nativeDialog = dialog;
+}
+static void panel_player_pick(int i, int unused) {
+  if (i >= 0 && i < xpN + 2) xp_pick(i);
+  panel_dialog_close(0, unused);
+}
+static void panel_delete_downloads(int i, int unused) {
+  delall_pick(i);
+  panel_dialog_close(0, unused);
+}
+static void panel_addon_install(int a, int b) {
+  (void)a; (void)b;
+  if (install_pasted_addon()) native_settings_close_dialog();
+}
+static const cJSON *panel_selected_addon(void) {
+  const cJSON *addon;
+  int index = 0;
+  cJSON_ArrayForEach(addon, sb_addons()) {
+    char key[SB_ADDON_BASE];
+    sb_addon_key(addon, key, sizeof key);
+    if (!strcmp(key, nativeAddonKey)) { adSel = index; return addon; }
+    index++;
+  }
+  return NULL;
+}
+static void panel_addon_open(int i, int unused) {
+  (void)unused;
+  const cJSON *addon = cJSON_GetArrayItem(sb_addons(), i);
+  if (!addon) return;
+  sb_addon_key(addon, nativeAddonKey, sizeof nativeAddonKey);
+  nativeDialog = D_ADDON_DETAILS;
+}
+static void panel_addon_toggle(int a, int b) { if (panel_selected_addon()) ad_toggle(a, b); }
+static void panel_addon_configure(int a, int b) { if (panel_selected_addon()) ad_conf(a, b); }
+static void panel_addon_remove(int a, int b) {
+  const cJSON *addon = panel_selected_addon();
+  if (addon && !sb_addon_protected(addon)) ad_remove(a, b);
+  native_settings_close_dialog();
+}
+
+static void panel_dialog(SettingsRows rows, int page) {
+  panel_section(rows, NULL);
+  switch (page) {
+    case D_ADDON_ADD:
+      panel_info(rows, T("Copy the link of an addon (its manifest.json, or the stremio:// link of an install button), then paste it here."), NULL);
+      panel_link(rows, T("Paste the link"), NULL, "doc.on.clipboard", panel_addon_install, 0);
+      panel_link(rows, T("Find addons"), NULL, "arrow.up.right.square", add_find, 0);
+      break;
+    case D_ADDON_DETAILS: {
+      const cJSON *addon = panel_selected_addon();
+      if (!addon) { panel_link(rows, T("Close"), NULL, NULL, panel_dialog_close, 0); break; }
+      const cJSON *manifest = js_obj(addon, "manifest");
+      const char *name = js_str(manifest, "name", js_str(addon, "transportUrl", "?"));
+      panel_info(rows, name, js_str(manifest, "description", ""));
+      const char *version = js_str(manifest, "version", "");
+      if (*version) panel_info(rows, T1("Version {v}", "v", version), NULL);
+      panel_section(rows, NULL);
+      const Profile *profile = profiles_on() && profiles_count() > 1 ? profiles_get(profiles_active()) : NULL;
+      char profile_name[64] = "";
+      if (profile) profiles_short(profile->name, profile_name, sizeof profile_name);
+      panel_row(rows, SB_PANEL_TOGGLE, sb_addon_on(addon) ? SB_PANEL_SELECTED : 0,
+        profile ? T1("On for {name}", "name", profile_name) : T("On on this phone"), NULL, NULL, panel_addon_toggle, 0);
+      char configure[1100];
+      if (*sb_addon_configure_url(addon, configure, sizeof configure))
+        panel_link(rows, T("Configure"), T("Opens its own page"), "arrow.up.right.square", panel_addon_configure, 0);
+      if (!sb_addon_protected(addon))
+        panel_row(rows, SB_PANEL_LINK, SB_PANEL_DESTRUCTIVE, T("Remove from your account"), NULL, "trash", panel_addon_remove, 0);
+      break;
+    }
+    case D_PLAYERS: {
+      const char *chosen = store_get("extPlayer", "");
+      for (int i = 0; i < xpN + 2; i++) {
+        const char *option = i == 0 ? T("Built-in player") : i == 1 ? T("Ask every time") : xpLb[i - 2];
+        const char *value = i == 0 ? "" : i == 1 ? "ask" : xpPk[i - 2];
+        int flags = SB_PANEL_CHECK | (!strcmp(chosen, value) ? SB_PANEL_SELECTED : 0);
+        panel_row(rows, SB_PANEL_LINK, flags, option, NULL, NULL, panel_player_pick, i);
+      }
+      break;
+    }
+    case D_DELETE_DOWNLOADS:
+      panel_info(rows, T("Delete every download from this phone?"), NULL);
+      panel_link(rows, T("Keep them"), NULL, NULL, panel_delete_downloads, 0);
+      panel_row(rows, SB_PANEL_LINK, SB_PANEL_DESTRUCTIVE, T("Delete all downloads"), NULL, "trash", panel_delete_downloads, 1);
+      break;
+    case D_LOGS:
+      lg_update();
+      if (LG.state == 2) {
+        panel_info(rows, T("What went wrong? Your logs go to the developer, sealed: only they can open them."), NULL);
+        for (int i = 0; i < NREASON; i++) panel_link(rows, T(RL[i]), NULL, NULL, lg_reason, i);
+      } else {
+        panel_info(rows, T("The app's logs are sealed so only the developer can read them, and a code finds them. Give the code with what happened: nothing personal is in them."), NULL);
+        if (LG.state == 1) {
+          panel_info(rows, LG.out, NULL);
+          panel_link(rows, T("Report an issue with this code"), NULL, "arrow.up.right.square", lg_issue, 0);
+        } else if (LG.state == 0) panel_info(rows, T("Sending…"), NULL);
+        else panel_info(rows, T(!strcmp(LG.out, "net") || !strcmp(LG.out, "timeout") ? "No internet connection" :
+                                     "Couldn\xe2\x80\x99t share the logs. Try again in a moment"), NULL);
+      }
+      panel_link(rows, T("Close"), NULL, NULL, panel_dialog_close, 0);
+      break;
+    case D_NEWS:
+      ph_whatsnew_native_rows(rows.emit, rows.context);
+      if (*welcome_support_url()) panel_link(rows, T("Support"), NULL, "heart", url_act, 0);
+      if (*welcome_github_url()) panel_link(rows, "GitHub", NULL, "star", url_act, 1);
+      panel_link(rows, T("Continue"), NULL, NULL, panel_dialog_close, 0);
+      break;
+  }
+}
 static void panel_main(SettingsRows rows) {
   if (profiles_on()) {
     const Profile *p = profiles_get(profiles_active());
@@ -86,7 +217,7 @@ static void panel_playback(SettingsRows rows) {
   const char *player = store_get("extPlayer", "");
   const char *player_name = !*player ? T("Built-in player") : !strcmp(player, "ask") ?
     T("Ask every time") : store_get("extPlayerName", player);
-  panel_link(rows, T("External player"), player_name, NULL, xp_act, 0);
+  panel_link(rows, T("External player"), player_name, NULL, panel_dialog_open, D_PLAYERS);
   if (*player) panel_info(rows, T("Skip intro, recap and resume work only in our player."), NULL);
   panel_section(rows, NULL);
   panel_page(rows, T("Subtitles"), NULL, "captions.bubble", P_SUBS);
@@ -137,7 +268,7 @@ static void panel_downloads(SettingsRows rows) {
   panel_row(rows, SB_PANEL_LINK, *directory ? SB_PANEL_CHECK | SB_PANEL_SELECTED : SB_PANEL_CHECK, T("A folder on the phone"),
             *directory ? directory : T("Choose a folder"), "folder", loc_act, 1);
   panel_section(rows, NULL);
-  panel_row(rows, SB_PANEL_LINK, SB_PANEL_DESTRUCTIVE, T("Delete all downloads"), NULL, "trash", delall_act, 0);
+  panel_row(rows, SB_PANEL_LINK, SB_PANEL_DESTRUCTIVE, T("Delete all downloads"), NULL, "trash", panel_dialog_open, D_DELETE_DOWNLOADS);
 }
 static void panel_language(SettingsRows rows) {
   const char *cur = store_get("uiLang", "auto");
@@ -157,7 +288,7 @@ static void panel_language(SettingsRows rows) {
 }
 static void panel_addons(SettingsRows rows) {
   panel_section(rows, NULL);
-  panel_link(rows, T("Add an addon"), NULL, "plus.circle", add_act, 0);
+  panel_link(rows, T("Add an addon"), NULL, "plus.circle", panel_dialog_open, D_ADDON_ADD);
   panel_row(rows, SB_PANEL_LINK, S.syncing ? SB_PANEL_DISABLED : 0,
             S.syncing ? T("Syncing…") : T("Sync addons now"), NULL, "arrow.triangle.2.circlepath", sync_act, 0);
   panel_section(rows, NULL);
@@ -173,7 +304,7 @@ static void panel_addons(SettingsRows rows) {
     snprintf(detail, sizeof detail, "%s%s%s%s%s", description, adult && *description ? "\n" : "",
              adult ? T("Adult content") : "", !sb_addon_on(addon) && (*description || adult) ? "\n" : "",
              sb_addon_on(addon) ? "" : T("Off"));
-    panel_link(rows, title, detail, NULL, addon_open, i++);
+    panel_link(rows, title, detail, NULL, panel_addon_open, i++);
   }
   if (!i) panel_info(rows, T("No addons. Sign in, or add them from the Stremio site on this phone."), NULL);
 }
@@ -192,9 +323,9 @@ static void panel_about(SettingsRows rows) {
     state == UPD_NONE ? T("You have the latest version") : NULL;
   panel_row(rows, SB_PANEL_LINK, state == UPD_CHECKING ? SB_PANEL_DISABLED : 0,
             T("Check for updates"), status, "arrow.clockwise", check_act, 0);
-  panel_link(rows, T("What\xe2\x80\x99s new"), T1("Version {v}", "v", update_current()), "sparkles", news_act, 0);
+  panel_link(rows, T("What\xe2\x80\x99s new"), T1("Version {v}", "v", update_current()), "sparkles", panel_dialog_open, D_NEWS);
   panel_link(rows, T("Share logs"), S.code[0] ? T1("Code {c}: give it with what happened", "c", S.code) :
-             T("Share the code and describe the issue"), "doc.text", logs_act, 0);
+             T("Share the code and describe the issue"), "doc.text", panel_dialog_open, D_LOGS);
   if (crashrep_available()) panel_toggle(rows, T("Send crash and device reports"), NULL, "crashReports", 1);
   panel_section(rows, NULL);
   panel_info(rows, T("Unofficial client for Stremio addons. Stremio is a trademark of its owner; this app is not affiliated with it."), NULL);
@@ -368,6 +499,7 @@ int sb_settings_is_arranging(void) { return SCR == SCR_SET && S.page == P_ROWS; 
 
 int sb_settings_page(void) {
   if (SCR != SCR_SET) return -1;
+  if (nativeDialog) return nativeDialog;
   switch (S.page) {
     case P_MAIN: case P_PLAY: case P_LANG: case P_ADDONS: case P_ABOUT:
     case P_DL: case P_TRAKT: case P_PROF: case P_LOOK: case P_SUBS: case P_ROWS: return S.page;
@@ -377,11 +509,15 @@ int sb_settings_page(void) {
 const char *sb_settings_title(int page) {
   static const char *titles[P_N] = { "Settings", "Playback", "Subtitles", "Audio", "Appearance", "Language",
     "Addons", "About", "Downloads", "Trakt", "Profiles", "Arrange rows" };
+  static const char *dialogs[] = { "Add an addon", "Addons", "Play with", "Delete all downloads",
+    "Share logs", "What\xe2\x80\x99s new" };
+  if (page >= P_N && page - P_N < N(dialogs)) return T(dialogs[page - P_N]);
   return page >= 0 && page < P_N ? T(titles[page]) : "";
 }
 void sb_settings_snapshot(int page, SBPanelEmit emit, void *context) {
   if (page != sb_settings_page()) return;
   SettingsRows rows = { emit, context };
+  if (page >= P_N) { panel_dialog(rows, page); return; }
   switch (page) {
     case P_MAIN: panel_main(rows); break;
     case P_PLAY: panel_playback(rows); break;
@@ -405,8 +541,20 @@ void sb_settings_write(const char *key, const char *value, int toggle) {
   }
 }
 const char *sb_settings_storage_path(void) {
-  if (SCR != SCR_SET || S.page != P_DL) return "";
+  if (sb_settings_page() != P_DL) return "";
   const char *directory = store_get("dlDir", "");
   return *directory ? directory : store_data_dir();
 }
 long long sb_settings_download_bytes(void) { return ph_dl_bytes(); }
+
+int sb_settings_row_artwork(int row, int index, char *url, size_t capacity) {
+  if (!capacity || !sb_settings_is_arranging() || row < 0 || row >= arN || index < 0 || index >= 6) return 0;
+  const HomeSlot *slot = &arS[row];
+  const Item *items;
+  int ph_home_slot_items(int kind, const char *key, const Item **items);
+  int count = ph_home_slot_items(slot->kind, slot->key, &items);
+  if (!items || index >= count) return 0;
+  if (slot->kind == 2) snprintf(url, capacity, "%s", items[index].poster);
+  else sb_poster_of(&items[index], url, capacity);
+  return 1;
+}

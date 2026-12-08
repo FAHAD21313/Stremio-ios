@@ -40,9 +40,11 @@ Library counts, active profile and cast targets. The foreground loop keeps
 pumping services while these native surfaces own the frame. Download capacity,
 preview artwork and font loading run off the main thread.
 
-Shared profile and cast flows and some Settings sheets still use the original
-presenters. The native controller yields while one is open. Check returning to
-the same list position after opening those screens.
+Addon management, external player selection, download deletion confirmation,
+log sharing and release notes are Settings routes on the same native stack.
+Arrange rows loads preview posters for visible rows through the bounded artwork
+queue. Shared profile and cast flows still use the original presenters. Check
+returning to the same list position after opening those screens.
 
 - On iPad, scroll Settings and the sidebar, resize the window, dismiss the sidebar
   by tapping outside, open each sidebar route and switch profiles with and without

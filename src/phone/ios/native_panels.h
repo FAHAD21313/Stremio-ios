@@ -42,6 +42,7 @@ void sb_panel_activity(void);
 void sb_settings_move(int from, int to);
 int sb_settings_highlight_row(void);
 int sb_settings_is_arranging(void);
+int sb_settings_row_artwork(int row, int index, char *url, size_t capacity);
 int sb_settings_swatch_count(void);
 const char *sb_settings_swatch_name(int index);
 uint32_t sb_settings_swatch_color(int index);

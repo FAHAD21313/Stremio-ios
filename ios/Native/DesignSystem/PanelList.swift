@@ -71,6 +71,8 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
     var activate: ((PanelRow, UIView) -> Void)?
     var toggle: ((PanelRow, Bool) -> Void)?
     var move: ((Int32, Int32) -> Void)?
+    var artworkURLs: ((PanelRow) -> [String])?
+    private lazy var artwork = PosterArtwork()
     private var sections: [PanelSection] = []
     private let sidebar: Bool
 
@@ -89,6 +91,7 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         table.dataSource = self
         table.delegate = self
         table.register(UITableViewCell.self, forCellReuseIdentifier: "Panel row")
+        table.register(PanelArtworkCell.self, forCellReuseIdentifier: PanelArtworkCell.identifier)
     }
 
     func show(_ next: [PanelSection], preserveScroll: Bool = true) {
@@ -114,8 +117,9 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "Panel row", for: indexPath)
         let row = sections[indexPath.section].rows[indexPath.row]
+        let reuse = row.has(Int32(SB_PANEL_REORDER)) && artworkURLs != nil ? PanelArtworkCell.identifier : "Panel row"
+        let cell = tableView.dequeueReusableCell(withIdentifier: reuse, for: indexPath)
         let selected = row.has(Int32(SB_PANEL_SELECTED))
         let destructive = row.has(Int32(SB_PANEL_DESTRUCTIVE))
         let disabled = row.has(Int32(SB_PANEL_DISABLED))
@@ -134,7 +138,8 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
                 row.color == 0 ? table.tintColor : NativeStyle.color(row.color)
             content.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
         }
-        cell.contentConfiguration = content
+        if let cell = cell as? PanelArtworkCell { cell.configure(content) }
+        else { cell.contentConfiguration = content }
         cell.selectionStyle = actionable ? .default : .none
         var background = UIBackgroundConfiguration.listGroupedCell()
         if sidebar { background.backgroundColor = selected ? table.tintColor.withAlphaComponent(0.24) : .clear }
@@ -173,6 +178,28 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
             toggle?(row, control.isOn)
         } else {
             activate?(row, cell)
+        }
+    }
+
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        guard let cell = cell as? PanelArtworkCell, let artworkURLs else { return }
+        cell.load(artworkURLs(sections[indexPath.section].rows[indexPath.row]), using: artwork)
+    }
+
+    func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        (cell as? PanelArtworkCell)?.stopLoading()
+    }
+
+    func pauseArtwork() {
+        for case let cell as PanelArtworkCell in table.visibleCells { cell.stopLoading() }
+    }
+
+    func refreshArtwork() {
+        guard let artworkURLs else { return }
+        for case let cell as PanelArtworkCell in table.visibleCells {
+            guard let index = table.indexPath(for: cell), sections.indices.contains(index.section),
+                  sections[index.section].rows.indices.contains(index.row) else { continue }
+            cell.load(artworkURLs(sections[index.section].rows[index.row]), using: artwork)
         }
     }
 

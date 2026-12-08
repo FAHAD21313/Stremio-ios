@@ -361,6 +361,17 @@ static int wn_load(void) {
   snprintf(WN.ver, sizeof WN.ver, "%s", js_str(j, "version", "")); WN.n = 0; const cJSON *it;
   cJSON_ArrayForEach(it, js_arr(j, "items")) if (WN.n < 6) { snprintf(WN.t[WN.n], 128, "%s", cJSON_IsString(it) ? it->valuestring : js_str(it, "title", "")); /* (a line alone: "And much more.") */ snprintf(WN.x[WN.n], 400, "%s", js_str(it, "text", "")); snprintf(WN.ic[WN.n], 32, "%s", js_str(it, "icon", "")); WN.n++; }
   cJSON_Delete(j); return WN.n; }
+#ifdef SB_IOS
+#include "phone/ios/native_panels.h"
+int ph_whatsnew_native_load(void) { return WN.n || wn_load(); }
+void ph_whatsnew_native_seen(void) { wn_gone(); }
+void ph_whatsnew_native_rows(SBPanelEmit emit, void *context) {
+  emit(context, &(SBPanelRow){.kind = SB_PANEL_SECTION, .title = WN.ver});
+  for (int i = 0; i < WN.n; i++) {
+    emit(context, &(SBPanelRow){.kind = SB_PANEL_TEXT, .title = T(WN.t[i]), .detail = WN.x[i][0] ? T(WN.x[i]) : ""});
+  }
+}
+#endif
 void ph_whatsnew_show(void) { if (wn_load()) ph_sheet_open(&wnSheet); } /* Settings > About */
 void ph_whatsnew_check(void) {
   if (getenv("SB_NO_WHATSNEW")) return; /* (development: a scripted run under it) */

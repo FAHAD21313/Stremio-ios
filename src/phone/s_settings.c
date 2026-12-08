@@ -38,6 +38,7 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #ifdef SB_IOS
 #include "phone/ios/native_panels.h"
 typedef SBPanelOption Opt;
+static int native_settings_close_dialog(void);
 #else
 typedef struct { const char *v, *lb; } Opt;
 #endif
@@ -193,7 +194,19 @@ static void ad_draw(float a) {
 }
 static const PhSheet adSheet = { ad_draw, NULL, NULL };
 /* adding one: from a link copied anywhere (the addon's install page, a catalog of addons) */
-static void add_paste(int a, int b) { (void)a; (void)b; char *c = SDL_GetClipboardText(); if (!c || !*c) { toast(T("Copy an addon\xe2\x80\x99s link first"), 2200, NULL); SDL_free(c); return; } toast(T("Adding the addon\xe2\x80\xa6"), 1500, NULL); sb_addon_install(c, ad_done, NULL); SDL_free(c); ph_sheet_close(); }
+static int install_pasted_addon(void) {
+  char *link = SDL_GetClipboardText();
+  if (!link || !*link) {
+    toast(T("Copy an addon\xe2\x80\x99s link first"), 2200, NULL);
+    SDL_free(link);
+    return 0;
+  }
+  toast(T("Adding the addon\xe2\x80\xa6"), 1500, NULL);
+  sb_addon_install(link, ad_done, NULL);
+  SDL_free(link);
+  return 1;
+}
+static void add_paste(int a, int b) { (void)a; (void)b; if (install_pasted_addon()) ph_sheet_close(); }
 static void add_find(int a, int b) { (void)a; (void)b; if (!pplat_open_url("https://stremio-addons.net")) toast("stremio-addons.net", 2500, NULL); }
 static void add_draw(float a) { float h = 520 + INS_B, y = sheet_panel(h, a);
   text_draw(T("Add an addon"), PAD, y + 46, F_H2, 800, TXT, -0.2f, 0, ALIGN_START);
@@ -212,8 +225,10 @@ static float soft_hint(float y, int on, const char *text, int slot) { static Twe
 /* the external player: Off, ask each time, or one of the phone's video players */
 static char xpPk[16][120], xpLb[16][80]; static int xpN;
 static void xp_pick(int i) { if (i == 0) { store_set("extPlayer", ""); store_set("extPlayerName", ""); } else if (i == 1) { store_set("extPlayer", "ask"); store_set("extPlayerName", ""); } else if (i - 2 < xpN) { store_set("extPlayer", xpPk[i - 2]); store_set("extPlayerName", xpLb[i - 2]); } store_flush(); }
-static void xp_act(int a, int b) { (void)a; (void)b; char buf[4000]; pplat_video_players(buf, sizeof buf); xpN = 0;
+static void xp_load(void) { char buf[4000]; pplat_video_players(buf, sizeof buf); xpN = 0;
   for (char *l = buf; *l && xpN < 12;) { char *nl = strchr(l, '\n'); if (nl) *nl = 0; char *tb = strchr(l, '\t'); if (tb) { *tb = 0; snprintf(xpLb[xpN], sizeof xpLb[0], "%s", l); snprintf(xpPk[xpN], sizeof xpPk[0], "%s", tb + 1); xpN++; } if (!nl) break; l = nl + 1; }
+}
+static void xp_act(int a, int b) { (void)a; (void)b; xp_load();
   const char *ls[14]; ls[0] = T("Built-in player"); ls[1] = T("Ask every time"); for (int i = 0; i < xpN; i++) ls[2 + i] = xpLb[i];
   const char *cur = store_get("extPlayer", ""); int ci = !cur[0] ? 0 : !strcmp(cur, "ask") ? 1 : 0; for (int i = 0; i < xpN; i++) if (!strcmp(cur, xpPk[i])) ci = 2 + i;
   choices_open(T("Play with"), ls, 2 + xpN, ci, xp_pick); }
@@ -246,8 +261,11 @@ static void lg_issue(int a, int b) { (void)a; (void)b; char u[600]; snprintf(u, 
 #endif
   ); if (!pplat_open_url(u)) toast(u, 3000, NULL); }
 static void lg_close(int a, int b) { (void)a; (void)b; ph_sheet_close(); }
-static void lg_draw(float a) {
+static void lg_update(void) {
   if (LG.state == 0) { char o[16]; int st = applog_share_state(o, sizeof o); if (st == 1 && strlen(o) == 4) { LG.state = 1; snprintf(LG.out, sizeof LG.out, "%s", o); snprintf(S.code, sizeof S.code, "%s", o); } else if (st < 0) { LG.state = -1; snprintf(LG.out, sizeof LG.out, "%s", o); } }
+}
+static void lg_draw(float a) {
+  lg_update();
   if (LG.state == 2) { /* what went wrong first: it goes with the logs, and sorts them for the developer */
     const float cw = SB_W - 2 * PAD, RRH = 84; const char *ln = T("What went wrong? Your logs go to the developer, sealed: only they can open them.");
     int n2 = text_wrap_count(ln, cw - 40, 4, F_SMALL + 1, 500, 0); if (n2 < 1) n2 = 1; float h = 104 + n2 * 32 + 26 + NREASON * RRH + 28 + 80 + 18 + INS_B, y = sheet_panel(h, a);
@@ -375,7 +393,11 @@ extern Screen phDl, phHome; static Screen *dscP; static Scr dscId = SCR_DISC; /*
 static Screen *dsc(void) { return dscP ? dscP : &phDl; }
 static int direct; /* opened at a page from elsewhere: Back and a swipe go back there, not to the list */
 static float sbKNow; float ph_settings_back_k(void) { return sbKNow; } /* (how far it is swiped back to where it was opened from: the bar follows) */
-static void s_enter(const void *p) { (void)p; bg_clear(); if (phSettingsPage >= 0) { S.page = phSettingsPage; direct = 1; } else { S.page = P_MAIN; direct = 0; } phSettingsPage = -1; S.code[0] = 0; }
+static void s_enter(const void *p) { (void)p;
+#ifdef SB_IOS
+  native_settings_close_dialog();
+#endif
+  bg_clear(); if (phSettingsPage >= 0) { S.page = phSettingsPage; direct = 1; } else { S.page = P_MAIN; direct = 0; } phSettingsPage = -1; S.code[0] = 0; }
 void ph_settings_downloads(void) { phSettingsPage = P_DL; dscP = &phDl; dscId = SCR_DISC; }
 /* the header: the page's name large in the middle; scrolled, it gathers into the slim glass bar (as the Library's) */
 static void s_head(const char *title, float pos) {
@@ -774,6 +796,7 @@ static int s_key(int k) {
     if (ph_sheet_on()) return 0;
 #ifdef SB_IOS
     if (ios_settings_visible()) {
+      if (native_settings_close_dialog()) return 1;
       if (!direct && S.page != P_MAIN) { S.page = page_parent(S.page); return 1; }
       direct = 0; S.page = P_MAIN;
       return 0;
@@ -793,7 +816,12 @@ static void phSet_out(float k) {
   phone_out(s_draw, k);
 #endif
 }
-static void s_leave(void) { direct = 0; }
+static void s_leave(void) {
+#ifdef SB_IOS
+  native_settings_close_dialog();
+#endif
+  direct = 0;
+}
 int ph_settings_direct(void) { return direct; }
 Screen phSet = { s_enter, s_leave, s_key, NULL, s_draw, NULL, NULL, NULL, NULL, phSet_out };
 void ph_settings_arrange_from_home(const char *title) { arOpenPress = ph_last_press(); snprintf(arWant, sizeof arWant, "%s", title ? title : ""); phSettingsPage = P_ROWS; dscP = &phHome; dscId = SCR_HOME; arMode = 1; arSeen = app_now() + 1; pplat_haptic_k(HK_PICK, 0.9f); app_go(SCR_SET, NULL, 0); }

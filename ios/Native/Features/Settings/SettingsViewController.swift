@@ -22,6 +22,7 @@ private final class SettingsViewController: UIViewController {
     private var storageReadAt: CFTimeInterval = 0
     private var storageRequestActive = false
     private var availableBytes: Int64?
+    private var volumeBytes: Int64?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -123,6 +124,13 @@ private final class SettingsViewController: UIViewController {
         ])
         list.activate = { [weak self] row, cell in self?.open(row, from: cell) }
         list.toggle = { [weak self] row, on in self?.apply(row, value: on ? "true" : "false", toggle: true) }
+        list.artworkURLs = { row in
+            var url = [CChar](repeating: 0, count: 1200)
+            let capacity = url.count
+            return (0..<Int32(6)).map { index in
+                sb_settings_row_artwork(row.argument, index, &url, capacity) != 0 ? String(cString: url) : ""
+            }
+        }
         list.move = { [weak self] from, to in
             sb_settings_move(from, to)
             self?.refreshAt = 0
@@ -159,6 +167,7 @@ private final class SettingsViewController: UIViewController {
     func pause() {
         refreshAt = 0
         preview.pause()
+        list.pauseArtwork()
     }
 
     override func didReceiveMemoryWarning() {
@@ -186,7 +195,8 @@ private final class SettingsViewController: UIViewController {
         sidebarButton?.isHidden = sb_sidebar_available() == 0
         guard changed || now >= refreshAt else { return }
         // Avoid reconfiguring a live list under a finger. Actions invalidate it explicitly.
-        if !changed && (list.table.isTracking || list.table.isDecelerating) { return }
+        if !changed && (list.table.isTracking || list.table.isDecelerating ||
+                       presentedViewController != nil || parent?.presentedViewController != nil) { return }
         refreshAt = now + 0.4
         if changed {
             offsets[page] = list.table.contentOffset.y
@@ -211,6 +221,7 @@ private final class SettingsViewController: UIViewController {
             UIAccessibility.post(notification: .screenChanged, argument: titleLabel)
         }
 
+        if arranging { list.refreshArtwork() }
         let highlight = Int(sb_settings_highlight_row())
         if highlight >= 0 { list.highlightReorderRow(highlight) }
         let message = panelString(sb_settings_notice())
@@ -246,26 +257,37 @@ private final class SettingsViewController: UIViewController {
             storagePath = path
             storageReadAt = 0
             availableBytes = nil
+            volumeBytes = nil
         }
         if now >= storageReadAt && !storageRequestActive {
             storageReadAt = now + 3
             storageRequestActive = true
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let location = URL(fileURLWithPath: path, isDirectory: true)
-                let values = try? location.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+                let values = try? location.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey])
                 let free = (values?.volumeAvailableCapacity).map { Int64($0) }
+                let total = (values?.volumeTotalCapacity).map { Int64($0) }
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.storageRequestActive = false
-                    if self.storagePath == path { self.availableBytes = free }
+                    if self.storagePath == path {
+                        self.availableBytes = free
+                        self.volumeBytes = total
+                    }
                     self.refreshAt = 0
                 }
             }
         }
-        let downloaded = ByteCountFormatter.string(fromByteCount: sb_settings_download_bytes(), countStyle: .file)
+        let downloadBytes = sb_settings_download_bytes()
+        let downloaded = ByteCountFormatter.string(fromByteCount: downloadBytes, countStyle: .file)
         let free = availableBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        var details = free.map { "\($0) \(panelText("free"))" } ?? ""
+        if let availableBytes, let volumeBytes, volumeBytes > 0 {
+            let other = ByteCountFormatter.string(fromByteCount: max(0, volumeBytes - availableBytes - downloadBytes), countStyle: .file)
+            details += " · \(panelText("Other")) \(other)"
+        }
         snapshot.sections.insert(PanelSection(rows: [PanelRow(title: "\(downloaded) \(panelText("of downloads"))",
-            detail: free.map { "\($0) \(panelText("free"))" } ?? "", symbol: "internaldrive")]), at: 0)
+                                                            detail: details, symbol: "internaldrive")]), at: 0)
     }
 
     private func open(_ row: PanelRow, from cell: UIView) {
