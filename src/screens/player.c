@@ -2372,7 +2372,11 @@ static void start_video(void) {
   relay_drop(); if (!P.adopt && !P.isHls && !P.isTrailer && !P.isP2p && !strncmp(P.url, "http", 4) && strncmp(P.url, "http://127.0.0.1", 16) && relay_wanted() && hproxy_tap_url(P.url, NULL, NULL, P.relay, sizeof P.relay)) fprintf(stderr, "[player] through the app's relay (subtitles from the film's own bytes)\n"); else P.relay[0] = 0; P.liveStream = P.hlsVod = 0; liveTok++; for (int i = 0; i < LIVE_RELOADS; i++) liveRe[i] = -1e9;
   best_caps_probe(NULL, NULL); /* (once: kept) */
   video_start_silent(pw_wanted()); /* (to be held for its previews: it loads silent) */
-  if (P.adopt) { fprintf(stderr, "[player] taking the preview's playback as it plays%s\n", adoptFull ? " (full screen already)" : ""); P.liveT0 = now_(); P.steadyAt = now_() - 1; growPending = !adoptFull; growAt = 0; planeAt = 0; memcpy(planeSent, growR, sizeof planeSent); 
+  if (P.adopt) {
+#ifdef SB_IOS
+    video_set_window(0, 0, SB_W, SB_H);
+#endif
+    fprintf(stderr, "[player] taking the preview's playback as it plays%s\n", adoptFull ? " (full screen already)" : ""); P.liveT0 = now_(); P.steadyAt = now_() - 1; growPending = !adoptFull; growAt = 0; planeAt = 0; memcpy(planeSent, growR, sizeof planeSent);
 #ifdef SB_PHONE
     growPending = 0; growAt = 0; apply_aspect(); mo_set(&P.in, 1); /* (a phone: the preview has grown to the screen already, the picture full at once; no fade in, or the page would show round a wide film's picture) */
 #endif
@@ -2523,7 +2527,12 @@ static void play_stream(const Stream *s, const char *vid, double startAt) {
   if (!can_play(s)) { toast(T("Couldn’t start the torrent engine"), 2500, NULL); return; }
   if (P.open && P.started && !P.closing && !P.isTrailer) { fprintf(stderr, "[player] another stream: the last one's run closed for the reports\n"); film_ctx(); } /* (a stream switched to mid-film: each stream's own run, never two mixed) */
   int adopt = AD.on && !strcmp(AD.src, s->url) && !P.open; AD.on = 0;
-  prepare(vid, startAt, 1); P.quiet = quietNext || adopt; quietNext = 0; P.adopt = adopt; adoptFull = adopt && AD.w >= SB_W - 1 && AD.h >= SB_H - 1; if (adopt) { mo_set(&P.artA, 0); growR[0] = AD.x; growR[1] = AD.y; growR[2] = AD.w; growR[3] = AD.h; growRad = AD.r > 0 ? AD.r : 26; } /* (switching channels: no art, the corner pill alone says it tunes) */
+  prepare(vid, startAt, 1); P.quiet = quietNext || adopt; quietNext = 0; P.adopt = adopt; adoptFull = adopt && AD.w >= SB_W - 1 && AD.h >= SB_H - 1;
+#ifdef SB_IOS
+  /* The native preview and the full player use the same retained video view. */
+  adoptFull = adopt;
+#endif
+  if (adopt) { mo_set(&P.artA, 0); growR[0] = AD.x; growR[1] = AD.y; growR[2] = AD.w; growR[3] = AD.h; growRad = AD.r > 0 ? AD.r : 26; } /* (switching channels: no art, the corner pill alone says it tunes) */
 #ifdef SB_PHONE
   if (adopt) P.fromPv = 1; else if (P.fromPv) { extern void ph_live_select(const char *id); ph_live_select(P.id); } /* (from the preview, then another channel: the page's preview follows it) */
 #endif
@@ -4135,6 +4144,16 @@ void player_studio_seek(float a, unsigned tex, float asp) {
     strip_time(tS, DM.base, cx, strip_cy(k) + chh / 2);
     gfx_opacity_pop(); }
   gfx_opacity_pop(); }
+#ifdef SB_IOS
+const char *player_native_status(void) { return P.live ? status : loading_line(status); }
+int player_native_can_retry(void) { return P.canNext; }
+int player_native_loading(void) { return (!P.live && !P.quiet) || P.pw.on; }
+int player_native_play_now(void) { return P.pw.on; }
+void player_ios_captions_draw(void) {
+  if (P.open && P.live && !P.closing) draw_subs();
+}
+#endif
+
 void player_draw(void) {
   if (!P.open) return; float a = P.in.v; gfx_opacity_push(a);
   if (P.mode == 6 && !hub_on()) P.mode = 0; /* (the hub closed from elsewhere: the player has its keys again) */
@@ -4364,6 +4383,12 @@ int  player_src_row(int i, const char **name, const char **title, int *on, int *
 int  player_src_detail(int i, char *info, size_t cap, const char **addon, double *size) { if (i < 0 || i >= SR.n || SR.r[i].k != 3) return 0; const Stream *st = &P.srcs.g[SR.r[i].g].items[SR.r[i].i]; best_stream_info(st, info, cap); *addon = P.srcs.g[SR.r[i].g].name; *size = st->size; return 1; }
 const char *player_src_file(int i) { return i >= 0 && i < SR.n && SR.r[i].k == 3 ? P.srcs.g[SR.r[i].g].items[SR.r[i].i].filename : ""; }
 int  player_src_group(int i) { return i >= 0 && i < SR.n ? SR.r[i].g : -1; }
+#ifdef SB_IOS
+const char *player_native_source_identity(int i) {
+  if (i < 0 || i >= SR.n || SR.r[i].k != 3) return "";
+  return P.srcs.g[SR.r[i].g].items[SR.r[i].i].url;
+}
+#endif
 void player_src_pick(int i) { src_choose(i); } /* a tray or the delay card is up: the gestures wait */
 void player_back(void) { player_key(K_BACK, 1); player_key(K_BACK, 0); }
 #ifdef SB_PHONE

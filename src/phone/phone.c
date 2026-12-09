@@ -173,16 +173,23 @@ static int kbRing; /* the keyboard's focus ring shows (a key moved it; a touch o
 static void finger_in(const SDL_Event *e);
 void phone_finger(const SDL_Event *e, int w, int h) { (void)w; (void)h; PT.on = 0; kbRing = 0; finger_in(e); }
 static void finger_in(const SDL_Event *e) { { extern void app_touch(void); app_touch(); } /* (a finger is activity: what waits for a still screen waits for it too) */
+#ifdef SB_IOS
+  if (player_shown()) { F.down = 0; return; } /* UIKit owns all playback gestures. */
+#endif
   float x = e->tfinger.x * SB_W, y = e->tfinger.y * SB_H; double now = e->tfinger.timestamp / 1000.0; /* the event's own time (the frame's clock is the same for every event in it) */
   if (ph_rtl_mirror()) x = SB_W - x; /* (right to left: the pages are drawn mirrored, the finger is read the same way) */
   if (e->type == SDL_FINGERDOWN) { if (F.down) return; pressStale = 0; pressR.w = 0; pressNow.w = 0; pressFrame = -1; dragFadeOn = 0; memset(&F, 0, sizeof F); F.down = 1; F.x0 = F.x = F.lx = x; F.y0 = F.y = F.ly = y; F.t0 = app_now(); F.lt = now;
+#ifndef SB_IOS
     if (player_shown() && app_overlay != &sheetHost) { extern int phone_player_finger(const SDL_Event *e); phone_player_finger(e); F.down = 0; return; } /* the player has its own touch (src/phone/player_phone.c) */
+#endif
     { extern int app_can_back(void); F.edge = !sheet && !app_overlay && !sideShown && !backGoing && app_can_back() && SCR != SCR_HOME && SCR != SCR_DISC && SCR != SCR_LIB && SCR != SCR_LOGIN && SCR != SCR_SET; (void)ph_settings_direct; F.tabs = !sheet && !app_overlay && !sideShown && !tabGoing && strip_at(SCR) >= 0 && (ph_tablet() ? y > barBot : y < SB_H - INS_B - BAR_H - 100); /* (not on the bar or its choices) */ } /* from the left edge of an inner page: maybe a swipe back */
     { int p = cur ^ 1; for (int i = nScrub[p] - 1; i >= 0; i--) if (inside(x, y, scrubs[p][i].x, scrubs[p][i].y, scrubs[p][i].w, scrubs[p][i].h)) { F.sc = scrubs[p][i]; F.scOn = 1; F.scCell = -1; break; } } /* held on a row of choices: sliding picks */
     /* a moving list stops under the finger */
     int p = cur ^ 1; for (int i = nDrag[p] - 1; i >= (sheet ? dragFloor[p] : 0); i--) if (inside(x, y, drags[p][i].x, drags[p][i].y, drags[p][i].w, drags[p][i].h) && fabsf(drags[p][i].s->vel) > 30) { caughtVel = drags[p][i].s->vel; caughtAt = now; drags[p][i].s->vel = 0; drags[p][i].s->drag = 1; F.caught = drags[p][i].s; break; } /* (held still; which way the finger goes decides: a scroll, a page swipe, a swipe back) */
     return; }
+#ifndef SB_IOS
   if (player_shown() && app_overlay != &sheetHost) { extern int phone_player_finger(const SDL_Event *e); phone_player_finger(e); return; }
+#endif
   if (!F.down) return;
   if (e->type == SDL_FINGERMOTION) { F.x = x; F.y = y; { float dm = hypotf(x - F.x0, y - F.y0); if (dm > F.moved) F.moved = dm; }
     if (F.tabs && !F.drag && hypotf(x - F.x0, y - F.y0) > 12) { int side = 0, p = cur ^ 1; for (int i = 0; i < nDrag[p]; i++) if (drags[p][i].axis == 0 && inside(F.x0, F.y0, drags[p][i].x, drags[p][i].y, drags[p][i].w, drags[p][i].h)) side = 1;

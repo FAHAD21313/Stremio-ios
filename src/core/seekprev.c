@@ -643,6 +643,32 @@ int sp_get_cell(double t, double reach, int focus, SpPic *out) {
   if (slot < 0) { slot = 3; for (int i = 4; i < NTEX; i++) if (texUse[i] < texUse[slot]) slot = i; }
   int ok = tex_out(c, slot, k, kb, k == kb, t, -1, out); if (ok && focus) shownK = k; pthread_mutex_unlock(&c->mu); return ok; }
 int sp_get(double t, SpPic *out) { return sp_get_at(t, 1, -1, out); }
+#ifdef SB_IOS
+/* Copy the existing JPEG while the worker can neither replace nor free it.
+   UIKit decodes this small image outside the main thread. */
+size_t sb_player_preview(double time, unsigned char *bytes, size_t capacity, int *key) {
+  Ctx *c = cur;
+  if (!c || !bytes || !key || !isfinite(time) || pthread_mutex_trylock(&c->mu)) return 0;
+  int target = key_at_or_before(c, time);
+  int index = target;
+  while (index >= 0 && c->e[index].st != 2) index--;
+  if (index < 0) {
+    index = target + 1;
+    while (index < c->nk && c->e[index].st != 2) index++;
+  }
+  size_t length = 0;
+  if (index >= 0 && index < c->nk && c->e[index].jpg && c->e[index].len > 0 && (size_t)c->e[index].len <= capacity) {
+    if (*key != index) {
+      length = (size_t)c->e[index].len;
+      memcpy(bytes, c->e[index].jpg, length);
+      *key = index;
+    }
+    shownK = index;
+  }
+  pthread_mutex_unlock(&c->mu);
+  return length;
+}
+#endif
 double sp_shown_t(void) { Ctx *c = cur; if (!c || shownK < 0 || shownK >= c->nk) return -1; return c->kt[shownK]; }
 void sp_dev_log(void) { Ctx *c = cur ? cur : srcC; static double t0, at; if (!c) { t0 = 0; return; } double now = mono(); if (!t0) t0 = now; if (now - at < 2) return; at = now; /* (development: SB_PREV_LOG) */
   double pf = sp_progress_f(); pthread_mutex_lock(&c->mu); int inq = c->nq, rd = 0; for (int i = 0; i < c->nk; i++) if (c->e[i].st == 1) rd++;

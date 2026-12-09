@@ -326,7 +326,7 @@ const char *sb_native_notice(void) { return toastOn ? toastMsg : ""; }
 const char *sb_settings_notice(void) { return sb_native_notice(); }
 int app_allows_native_library(void) {
   return SCR == SCR_LIB && app_splash_done && !splash_up() && (!app_overlay || sb_card_menu_active() || sb_native_sheet_over_page()) &&
-         !player_open() && !player_shown() && !saver_on();
+         !player_shown() && !saver_on();
 }
 #endif
 void toast(const char *msg, int ms, const char *key) {
@@ -1316,7 +1316,11 @@ void app_tick(float dt) {
 #ifndef SB_PHONE
   castlink_tick(dt); search_link_tick(); /* (a link sent from the phone's page: the TV's Search) */ /* (a phone drives the film too: before the app rests under it) */
 #endif
-  player_tick(dt); if (player_shown() && player_cover() >= 0.999f) { /* the app rests while the film plays (not while the player fades over it or away from it); a sheet over it still moves (the TVs; one closing as the film came) */
+  player_tick(dt);
+#ifdef SB_IOS
+  { extern void sb_player_phone_tick(float); sb_player_phone_tick(dt); }
+#endif
+  if (player_shown() && player_cover() >= 0.999f) { /* the app rests while the film plays (not while the player fades over it or away from it); a sheet over it still moves (the TVs; one closing as the film came) */
     for (int k = 0; k < nseenOv; k++) if (seenOv[k] != app_overlay && seenOv[k]->tick) seenOv[k]->tick(dt);
     if (app_overlay) { int k = 0; for (; k < nseenOv; k++) if (seenOv[k] == app_overlay) break; if (k == nseenOv && nseenOv < 8) seenOv[nseenOv++] = app_overlay; if (app_overlay->tick) app_overlay->tick(dt); }
     return; }
@@ -1528,7 +1532,16 @@ void app_draw(void) {
   hit_begin(); sx_frame_begin(); sx_layer(0);
   /* the player fades in over the page and, leaving, fades off it onto the page: the page is drawn under it only
      while it does not cover it all (the video plane itself never fades: the art and the controls above it do) */
-#ifdef SB_PHONE
+#ifdef SB_IOS
+  if (player_shown()) {
+    extern void player_ios_captions_draw(void);
+    sx_layer(1);
+    player_ios_captions_draw();
+    sx_layer(0);
+    sx_flush();
+    return;
+  }
+#elif defined(SB_PHONE)
   { extern int phone_player_turning(void); if (player_shown() && phone_player_turning()) { extern void player_entrance_hold(void); player_entrance_hold(); page_draw(); toast_draw(); return; } } /* the phone still turning sideways: the page it was opened from, the system's crossfade takes it to the player (never its loader drawn upright first) */
   if (player_shown()) { extern int phone_player_closing(void); extern float phone_player_close_k(void); extern float phone_player_close_geo(float *tx, float *ty, float *sc, float *r);
     /* swiped down: the film is a card under the finger (moved and made smaller by the video plane itself), the room

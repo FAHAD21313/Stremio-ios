@@ -1005,7 +1005,12 @@ float phone_player_close_geo(float *tx, float *ty, float *sc, float *r) { *tx = 
 int phone_player_leaving(void) { return cMode >= 3; } /* (let go far enough: on its way out) */
 int phone_player_close_dir(void) { return cDir; }
 int phone_player_closing(void) { extern int player_from_preview(void); return cF > 0.0005f && player_from_preview(); } /* (the player fades to nothing: no page drawn under it) */ /* the page under it shows while it is swiped away */
-void phone_player_reset(void) { kbMuted = 0; ptrAt = -9; { void pplat_fullscreen(int on); pplat_fullscreen(1); } /* sideways from the first frame: the loading screen too, never upright first */ { extern int phPlayerLayout; void phone_relayout(void); phPlayerLayout = 1; phone_relayout(); } /* (opening sideways already: the player's rows at once) */ seekHeld = 0; tween_set(&seekDim, 0); closeShade = 0; cF = cV = cDX = cTX = cTY = cR = 0; cS = 1; cMode = 0; sentVol = -1; /* (a new film: its sound full again, whatever the last close left it at) */ video_drag(0, 0, 1); void pplat_fullscreen(int on); pplat_fullscreen(1); { void video_size_mode(const char *mode); video_size_mode(player_aspect()); } /* sideways as the player opens: its loading too (a trailer is found before it loads) */ locked = 0; panel = 0; tween_set(&panA, 0); ui_show(0); speed = 1; vBoost = 1; video_set_volume(100, 0); memset(&TD, 0, sizeof TD); openAt = app_now(); }
+void phone_player_reset(void) {
+#ifdef SB_IOS
+  extern void sb_player_phone_begin(void);
+  sb_player_phone_begin();
+#endif
+ kbMuted = 0; ptrAt = -9; { void pplat_fullscreen(int on); pplat_fullscreen(1); } /* sideways from the first frame: the loading screen too, never upright first */ { extern int phPlayerLayout; void phone_relayout(void); phPlayerLayout = 1; phone_relayout(); } /* (opening sideways already: the player's rows at once) */ seekHeld = 0; tween_set(&seekDim, 0); closeShade = 0; cF = cV = cDX = cTX = cTY = cR = 0; cS = 1; cMode = 0; sentVol = -1; /* (a new film: its sound full again, whatever the last close left it at) */ video_drag(0, 0, 1); void pplat_fullscreen(int on); pplat_fullscreen(1); { void video_size_mode(const char *mode); video_size_mode(player_aspect()); } /* sideways as the player opens: its loading too (a trailer is found before it loads) */ locked = 0; panel = 0; tween_set(&panA, 0); ui_show(0); speed = 1; vBoost = 1; video_set_volume(100, 0); memset(&TD, 0, sizeof TD); openAt = app_now(); }
 int phone_player_ui(void) { return !locked && uiA.to > 0.5f; }
 /* a mouse or a trackpad over the film: moved, the controls come (and stay while it rests on them), they go as ever after;
    iOS's own pointer goes with them while the film plays (phone.c asks) */
@@ -1024,3 +1029,7 @@ int phone_player_hwkey(int sym, int shift) {
   if (sym == SDLK_m) { kbMuted = !kbMuted; int v = kbMuted ? 0 : (int)(100 * vBoost + 0.5f); video_set_volume(v, 120); sentVol = v; toast(kbMuted ? T("Sound off") : T("Sound on"), 1200, NULL); return 1; }
   if (sym == SDLK_c) { extern void player_subs_toggle(void); player_subs_toggle(); return 1; }
   return 0; } /* the bar and pills are up: the subtitles step above them */
+
+#ifdef SB_IOS
+#include "player_phone_native.inc"
+#endif

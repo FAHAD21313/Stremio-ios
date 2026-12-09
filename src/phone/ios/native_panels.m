@@ -41,6 +41,9 @@ extern void sb_native_live_update(void *controller);
 extern void sb_native_live_pause(void *controller);
 extern void sb_native_live_scroll_top(void *controller);
 extern void *sb_native_guide_create(void);
+extern void *sb_native_player_create(void);
+extern void sb_native_player_update(void *controller);
+extern void sb_native_player_pause(void *controller);
 extern void *sb_native_qr_create(void);
 extern void *sb_native_collections_create(void);
 extern void sb_native_collections_update(void *controller);
@@ -73,6 +76,7 @@ static UIViewController *cast_sheet;
 static unsigned cast_sheet_session;
 static UIViewController *live;
 static UIViewController *guide;
+static UIViewController *native_player;
 static UIViewController *qr;
 static unsigned qr_session;
 static UIViewController *collections;
@@ -116,7 +120,7 @@ int ios_downloads_back(void) { return ios_downloads_visible() && sb_native_downl
 void ios_downloads_scroll_top(void) { if (ios_downloads_visible()) sb_native_downloads_scroll_top((__bridge void *)downloads); }
 
 int ios_panels_owns_frame(void) {
-  if (saver_on() || player_open() || player_shown()) return 0;
+  if (saver_on() || player_shown()) return 0;
   return (ios_settings_visible() && sb_settings_page() >= 0 && (!app_overlay || sb_native_sheet_over_page())) ||
          (splash.parentViewController && splash_up()) ||
          (ios_login_visible() && sb_login_native_active()) ||
@@ -139,8 +143,14 @@ void ios_panels_update(int foreground) {
     UIViewController *host = foreground ? ios_vc() : nil;
     if (foreground) sb_search_reconcile();
     int page = sb_settings_page();
-    int ready = host && app_splash_done && !splash_up() && !player_open() && !player_shown() && !saver_on();
+    int ready = host && app_splash_done && !splash_up() && !player_shown() && !saver_on();
     int kind = host && app_splash_done && !splash_up() && !saver_on() ? sb_native_sheet_kind() : 0;
+    int should_show_player = host && player_shown();
+    if (native_player.parentViewController && (!should_show_player || native_player.parentViewController != host)) {
+      sb_native_player_pause((__bridge void *)native_player);
+      unmount(native_player);
+      if (!player_open()) native_player = nil;
+    }
     int should_show_streams = kind == SB_SHEET_STREAMS;
     int should_show_dialogs = kind == SB_SHEET_CHOICES || kind == SB_SHEET_WHATS_NEW || kind == SB_SHEET_SUPPORT || kind == SB_SHEET_CRASH;
     int should_show_episodes = kind == SB_SHEET_EPISODES;
@@ -301,6 +311,11 @@ void ios_panels_update(int foreground) {
           [host.view bringSubviewToFront:profiles.view];
         }
       }
+    }
+    if (should_show_player) {
+      if (!native_player) native_player = (__bridge_transfer UIViewController *)sb_native_player_create();
+      if (!native_player.parentViewController) mount(native_player, host);
+      sb_native_player_update((__bridge void *)native_player);
     }
     if (should_show_streams) {
       if (!streams) streams = (__bridge_transfer UIViewController *)sb_native_streams_create();
