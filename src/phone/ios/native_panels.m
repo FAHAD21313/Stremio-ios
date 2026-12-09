@@ -35,6 +35,7 @@ extern void sb_native_dialogs_update(void *controller);
 extern void sb_native_dialogs_pause(void *controller);
 extern void *sb_native_episode_downloads_create(void);
 extern void *sb_native_profiles_create(void);
+extern void *sb_native_cast_create(void);
 extern void *sb_native_collections_create(void);
 extern void sb_native_collections_update(void *controller);
 extern void sb_native_collections_pause(void *controller);
@@ -62,6 +63,8 @@ static UIViewController *episode_downloads;
 static unsigned episode_downloads_session;
 static UIViewController *profiles;
 static unsigned profiles_session;
+static UIViewController *cast_sheet;
+static unsigned cast_sheet_session;
 static UIViewController *collections;
 static UIViewController *title;
 static UIViewController *card_menu;
@@ -91,7 +94,9 @@ void ios_collections_scroll_top(void) { if (ios_collections_visible()) sb_native
 int ios_title_visible(void) { return title.parentViewController != nil; }
 int ios_profiles_visible(void) { return profiles.parentViewController != nil; }
 void ios_title_scroll_top(void) { if (ios_title_visible()) sb_native_title_scroll_top((__bridge void *)title); }
-int ios_native_sheet_visible(void) { return streams.parentViewController || dialogs.parentViewController || episode_downloads.parentViewController; }
+int ios_native_sheet_visible(void) {
+  return streams.parentViewController || dialogs.parentViewController || episode_downloads.parentViewController || cast_sheet.parentViewController;
+}
 int ios_home_scroll_top(void) { return ios_home_visible() && sb_native_home_scroll_top((__bridge void *)home); }
 int ios_login_resign(void) { return ios_login_visible() && sb_native_login_resign((__bridge void *)login); }
 int ios_downloads_back(void) { return ios_downloads_visible() && sb_native_downloads_back((__bridge void *)downloads); }
@@ -123,6 +128,7 @@ void ios_panels_update(int foreground) {
     int should_show_streams = kind == SB_SHEET_STREAMS;
     int should_show_dialogs = kind == SB_SHEET_CHOICES || kind == SB_SHEET_WHATS_NEW || kind == SB_SHEET_SUPPORT || kind == SB_SHEET_CRASH;
     int should_show_episodes = kind == SB_SHEET_EPISODES;
+    int should_show_cast = kind == SB_SHEET_CAST_DISCOVERY || kind == SB_SHEET_CAST_REMOTE;
     unsigned sheet_session = sb_native_sheet_session();
     if (streams.parentViewController && (!should_show_streams || streams.parentViewController != host)) {
       sb_native_streams_pause((__bridge void *)streams);
@@ -136,6 +142,10 @@ void ios_panels_update(int foreground) {
         episode_downloads_session != sheet_session)) {
       unmount(episode_downloads);
       episode_downloads = nil;
+    }
+    if (cast_sheet.parentViewController && (!should_show_cast || cast_sheet.parentViewController != host || cast_sheet_session != sheet_session)) {
+      unmount(cast_sheet);
+      cast_sheet = nil;
     }
     int should_show_splash = host && splash_up();
     if (!should_show_splash || splash.parentViewController != host) unmount(splash);
@@ -275,6 +285,15 @@ void ios_panels_update(int foreground) {
         mount(episode_downloads, host);
       } else if (host.view.subviews.lastObject != episode_downloads.view) {
         [host.view bringSubviewToFront:episode_downloads.view];
+      }
+    }
+    if (should_show_cast) {
+      if (!cast_sheet) {
+        cast_sheet_session = sheet_session;
+        cast_sheet = (__bridge_transfer UIViewController *)sb_native_cast_create();
+        mount(cast_sheet, host);
+      } else if (host.view.subviews.lastObject != cast_sheet.view) {
+        [host.view bringSubviewToFront:cast_sheet.view];
       }
     }
   }

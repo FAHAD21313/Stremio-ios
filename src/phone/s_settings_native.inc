@@ -59,6 +59,7 @@ static void panel_dialog_open(int dialog, int unused) {
   if (dialog == D_NEWS && !ph_whatsnew_native_load()) return;
   nativeDialog = dialog;
 }
+static void native_settings_logs(void) { panel_dialog_open(D_LOGS, 0); }
 static void panel_player_pick(int i, int unused) {
   if (i >= 0 && i < xpN + 2) xp_pick(i);
   panel_dialog_close(0, unused);
@@ -501,6 +502,7 @@ int sb_settings_page(void) {
   if (SCR != SCR_SET) return -1;
   if (nativeDialog) return nativeDialog;
   switch (S.page) {
+    case P_AUDIO: return P_PLAY;
     case P_MAIN: case P_PLAY: case P_LANG: case P_ADDONS: case P_ABOUT:
     case P_DL: case P_TRAKT: case P_PROF: case P_LOOK: case P_SUBS: case P_ROWS: return S.page;
     default: return -1;

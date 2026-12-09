@@ -163,13 +163,13 @@ private struct EpisodeDownloadsView: View {
 
     private var header: some View {
         ZStack(alignment: .bottomLeading) {
-            EpisodeArtwork(url: snapshot.backdrop, artwork: model.artwork, width: 576, height: 106, fill: true)
+            NativeThumbnail(url: snapshot.backdrop, artwork: model.artwork, width: 576, height: 106, fill: true)
                 .frame(maxWidth: .infinity)
             LinearGradient(colors: [.clear, .black.opacity(0.90)], startPoint: .top, endPoint: .bottom)
             if snapshot.logo.isEmpty {
                 Text(snapshot.title).font(.title3.bold()).foregroundStyle(.white).lineLimit(2).padding(12)
             } else {
-                EpisodeArtwork(url: snapshot.logo, artwork: model.artwork, width: 160, height: 44, fill: false)
+                NativeThumbnail(url: snapshot.logo, artwork: model.artwork, width: 160, height: 44, fill: false)
                     .padding(12)
             }
         }
@@ -222,7 +222,7 @@ private struct EpisodeDownloadsView: View {
         let title = row.title.isEmpty ? panelCountedText("Episode {n}", ("n", row.number)) : row.title
         return Button { model.action(SB_EPISODE_TOGGLE, index: row.id) } label: {
             HStack(spacing: 10) {
-                EpisodeArtwork(url: row.artwork, artwork: model.artwork, width: 92, height: 55, fill: true)
+                NativeThumbnail(url: row.artwork, artwork: model.artwork, width: 92, height: 55, fill: true)
                     .clipShape(RoundedRectangle(cornerRadius: 7))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
@@ -274,42 +274,6 @@ private struct EpisodeDownloadsView: View {
                 .disabled(snapshot.total == 0)
             }
         }
-    }
-}
-
-@MainActor
-private struct EpisodeArtwork: View {
-    let url: String
-    let artwork: PosterArtwork
-    let width: CGFloat
-    let height: CGFloat
-    let fill: Bool
-    @State private var image: UIImage?
-    @State private var request: Operation?
-
-    var body: some View {
-        GeometryReader { proxy in
-            if let image {
-                Image(uiImage: image).resizable()
-                    .aspectRatio(contentMode: fill ? .fill : .fit)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
-            } else if fill {
-                Color(uiColor: NativeStyle.surface)
-            }
-        }
-        .frame(maxWidth: width)
-        .frame(height: height)
-        .onAppear { load() }
-        .onChange(of: url) { _ in load() }
-        .onDisappear { request?.cancel(); request = nil }
-        .accessibilityHidden(true)
-    }
-
-    private func load() {
-        request?.cancel()
-        image = nil
-        request = artwork.request(poster: url, backdrop: "", pixels: Int(width * 2)) { result in image = result?.image }
     }
 }
 

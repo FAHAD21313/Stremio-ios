@@ -8,6 +8,20 @@
 #include "phone/phone.h"
 #include "phone/ios/ios.h"
 
+char *ios_copy_pasteboard_text(void) {
+  @autoreleasepool {
+    NSString *text = UIPasteboard.generalPasteboard.string;
+    const char *utf8 = text.UTF8String;
+    return utf8 ? strdup(utf8) : NULL;
+  }
+}
+
+void ios_set_pasteboard_text(const char *text) {
+  @autoreleasepool {
+    if (text && *text) UIPasteboard.generalPasteboard.string = [NSString stringWithUTF8String:text];
+  }
+}
+
 typedef struct { const char *label, *key, *probe, *fmt; int enc; } Player; /* enc: the stream's address goes in as a query value */
 static const Player PLAYERS[] = {
   { "VLC", "vlc", "vlc-x-callback://", "vlc-x-callback://x-callback-url/stream?url=%@", 1 },

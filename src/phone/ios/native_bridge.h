@@ -10,3 +10,4 @@
 #include "native_collections.h"
 #include "native_title.h"
 #include "native_profiles.h"
+#include "native_cast.h"

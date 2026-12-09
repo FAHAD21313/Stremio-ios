@@ -15,6 +15,8 @@ int  ios_ext_where(void);              /* 0 the film here, 1 in a window on anot
 void ios_film_tick(void);              /* service an iPad's film window (film_ios.m) */
 void ios_frame_pace(void);             /* wait for refresh only when drawing the OpenGL surface */
 const char *ios_docs_dir(void);
+char *ios_copy_pasteboard_text(void);  /* caller releases the copied UTF-8 text with free */
+void ios_set_pasteboard_text(const char *text);
 int  ios_active(void);                 /* the app is in front */
 int  ios_interface_orientation(void);  /* 1 upright, 2 upside down, 3 sideways with the top to the left, 4 to the right */
 void ios_video_active(int on);         /* the app came to the front / left it */

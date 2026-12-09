@@ -9,7 +9,9 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #include "core/scrobble.h"
 #include "core/trakt.h"
 #include <stdio.h>
+#ifndef SB_IOS
 #include <SDL2/SDL.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include "phone/phone.h"
@@ -36,9 +38,11 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #include "screens/whos.h"
 
 #ifdef SB_IOS
+#include "phone/ios/ios.h"
 #include "phone/ios/native_panels.h"
 typedef SBPanelOption Opt;
 static int native_settings_close_dialog(void);
+static void native_settings_logs(void);
 #else
 typedef struct { const char *v, *lb; } Opt;
 #endif
@@ -195,16 +199,24 @@ static void ad_draw(float a) {
 static const PhSheet adSheet = { ad_draw, NULL, NULL };
 /* adding one: from a link copied anywhere (the addon's install page, a catalog of addons) */
 static int install_pasted_addon(void) {
+#ifdef SB_IOS
+  char *link = ios_copy_pasteboard_text();
+#else
   char *link = SDL_GetClipboardText();
-  if (!link || !*link) {
+#endif
+  int valid = link && *link;
+  if (valid) {
+    toast(T("Adding the addon\xe2\x80\xa6"), 1500, NULL);
+    sb_addon_install(link, ad_done, NULL);
+  } else {
     toast(T("Copy an addon\xe2\x80\x99s link first"), 2200, NULL);
-    SDL_free(link);
-    return 0;
   }
-  toast(T("Adding the addon\xe2\x80\xa6"), 1500, NULL);
-  sb_addon_install(link, ad_done, NULL);
+#ifdef SB_IOS
+  free(link);
+#else
   SDL_free(link);
-  return 1;
+#endif
+  return valid;
 }
 static void add_paste(int a, int b) { (void)a; (void)b; if (install_pasted_addon()) ph_sheet_close(); }
 static void add_find(int a, int b) { (void)a; (void)b; if (!pplat_open_url("https://stremio-addons.net")) toast("stremio-addons.net", 2500, NULL); }
@@ -614,9 +626,16 @@ static void s_list(void) { float y = INS_T + 150 - S.v[P_MAIN].pos; nsw = nch = 
 /* Trakt: connected once with its device code (the code shown big, Trakt's page opened with it copied), then a switch
    for what you watch and a way out */
 static double tkAt;
-static void tk_ready(int ok, void *ud) { (void)ud; if (!ok) { tkLinking = 0; toast(T("Couldn\xe2\x80\x99t reach Trakt"), 2400, NULL); return; } tkLinking = 2; tkAt = app_now(); SDL_SetClipboardText(scrobble_link_code()); }
+static void tk_copy_code(void) {
+#ifdef SB_IOS
+  ios_set_pasteboard_text(scrobble_link_code());
+#else
+  SDL_SetClipboardText(scrobble_link_code());
+#endif
+}
+static void tk_ready(int ok, void *ud) { (void)ud; if (!ok) { tkLinking = 0; toast(T("Couldn\xe2\x80\x99t reach Trakt"), 2400, NULL); return; } tkLinking = 2; tkAt = app_now(); tk_copy_code(); }
 static void tk_link(int a, int b) { (void)a; (void)b; tkLinking = 1; scrobble_link_start(tk_ready, NULL); }
-static void tk_open(int a, int b) { (void)a; (void)b; SDL_SetClipboardText(scrobble_link_code()); if (!pplat_open_url(scrobble_link_url())) toast(scrobble_link_url(), 3000, NULL); }
+static void tk_open(int a, int b) { (void)a; (void)b; tk_copy_code(); if (!pplat_open_url(scrobble_link_url())) toast(scrobble_link_url(), 3000, NULL); }
 static int sbGo; /* (defined with the swipe back below) */
 static void tk_off(int a, int b) { (void)a; (void)b; if (tkLinking) { scrobble_link_cancel(); tkLinking = 0; sbGo = 1; return; } /* (cancelled: back to Settings, as it came) */ scrobble_unlink(); board_invalidate(); toast(T("Trakt is disconnected"), 2000, NULL); }
 static void trakt_link_tick(void) {
@@ -764,7 +783,8 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       break; }
   }  *titleOut = title; return y; }
 static Scroll sb; static int sbWas, sbGo, sbLanded; static float sbX; /* sb: a swipe back on a sub-page (its pos goes negative as the finger moves right); Back runs the same slide */
-static void s_draw(void) {
+#ifndef SB_IOS
+static void settings_phone_draw(void) {
   nsw = nch = 0; Scroll *v = &S.v[S.page]; ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, v, 1); scroll_tick(v);
   /* a sub-page comes in from the right, the list goes back to the left */
   if (S.page != P_MAIN && !sbGo) { ph_drag(0, INS_T, SB_W, SB_H - INS_T - INS_B - BAR_H, &sb, 0); sb.free = 1; sb.max = 0; } /* (opened from elsewhere: the same slide, that page under it) */
@@ -790,32 +810,28 @@ static void s_draw(void) {
   s_head(title, v->pos);
   if (under) gfx_offset_pop();
 }
+#endif
 static void ar_done_go(void) { direct = 1; dscP = &phHome; dscId = SCR_HOME; if (!sb.drag) sbGo = 1; } /* (as a swipe back, to Home under it) */
 static int s_key(int k) {
   if (k == K_BACK) {
     if (ph_sheet_on()) return 0;
 #ifdef SB_IOS
-    if (ios_settings_visible()) {
-      if (native_settings_close_dialog()) return 1;
-      if (!direct && S.page != P_MAIN) { S.page = page_parent(S.page); return 1; }
-      direct = 0; S.page = P_MAIN;
-      return 0;
-    }
-#endif
+    if (native_settings_close_dialog()) return 1;
+    if (!direct && S.page != P_MAIN) { S.page = page_parent(S.page); return 1; }
+    direct = 0; S.page = P_MAIN;
+    return 0;
+#else
     if (direct && S.page == P_MAIN) { direct = 0; return 0; }
     if (S.page != P_MAIN) { if (!sb.drag) sbGo = 1; return 1; }
     return 0;
+#endif
   }
   if (k == K_CH_UP) { S.v[S.page].pos = 0; return 1; }
   return 0;
 }
-static void phSet_out(float k) {
-#ifdef SB_IOS
-  (void)k;
-#else
-  phone_out(s_draw, k);
+#ifndef SB_IOS
+static void phSet_out(float k) { phone_out(settings_phone_draw, k); }
 #endif
-}
 static void s_leave(void) {
 #ifdef SB_IOS
   native_settings_close_dialog();
@@ -823,11 +839,25 @@ static void s_leave(void) {
   direct = 0;
 }
 int ph_settings_direct(void) { return direct; }
-Screen phSet = { s_enter, s_leave, s_key, NULL, s_draw, NULL, NULL, NULL, NULL, phSet_out };
+#ifdef SB_IOS
+Screen phSet = { .enter = s_enter, .leave = s_leave, .key = s_key };
+#else
+Screen phSet = { s_enter, s_leave, s_key, NULL, settings_phone_draw, NULL, NULL, NULL, NULL, phSet_out };
+#endif
 void ph_settings_arrange_from_home(const char *title) { arOpenPress = ph_last_press(); snprintf(arWant, sizeof arWant, "%s", title ? title : ""); phSettingsPage = P_ROWS; dscP = &phHome; dscId = SCR_HOME; arMode = 1; arSeen = app_now() + 1; pplat_haptic_k(HK_PICK, 0.9f); app_go(SCR_SET, NULL, 0); }
 void ph_settings_open_about(void) { app_go(SCR_SET, NULL, 0); S.page = P_ABOUT; }
 void ph_settings_open_rows(void) { app_go(SCR_SET, NULL, 0); S.page = P_ROWS; if (getenv("SB_ROWS_MODE")) { arMode = 1; arSeen = app_now() + 5; } } /* (development: SB_OPEN=rows, SB_ROWS_MODE=1 in arrange mode) */
-void ph_settings_dev(const char *a) { ph_settings_open_about(); if (!strcmp(a, ":logs")) logs_act(0, 0); else if (!strcmp(a, ":check")) check_act(0, 0); else if (!strcmp(a, ":news")) news_act(0, 0); } /* (development: SB_OPEN="about", "about:logs", "about:check") */
+void ph_settings_dev(const char *a) {
+  ph_settings_open_about();
+  if (!strcmp(a, ":logs")) {
+#ifdef SB_IOS
+    native_settings_logs();
+#else
+    logs_act(0, 0);
+#endif
+  } else if (!strcmp(a, ":check")) check_act(0, 0);
+  else if (!strcmp(a, ":news")) news_act(0, 0);
+}
 void settings_open_about(void) { ph_settings_open_about(); }
 void settings_open_usb(void) { app_go(SCR_SET, NULL, 0); }
 

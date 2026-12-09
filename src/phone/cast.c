@@ -48,6 +48,10 @@ __attribute__((weak)) const char *pplat_hello_name(void) { return "Phone"; } /* 
 #include "screens/whos.h"
 #include "phone/lanfile.h"
 #include <sys/stat.h>
+#ifdef SB_IOS
+#include "phone/ios/native_sheets.h"
+#include "phone/ios/native_cast.h"
+#endif
 
 static double now_s(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec / 1e9; }
 #define TV_APP_LG "tv.stremioorigin.app"
@@ -608,6 +612,12 @@ void cast_pump(void) {
       if (pendingPlay) { pendingPlay = with_profile(pendingPlay); } if (pendingPlay) { cx_send(pendingPlay); free(pendingPlay); pendingPlay = NULL; { extern int player_open(void); extern void player_back(void); if (player_open()) player_back(); } /* (sent from the player: it gives way to the TV) */ pthread_mutex_lock(&mu); snprintf(CX.ts, sizeof CX.ts, "loading"); pthread_mutex_unlock(&mu); if (shOpen) { shCloseAt = now_s() + 0.6; } rm_open(); }
       else if (shOpen) shCloseAt = now_s() + 0.9; pplat_haptic_k(HK_POP, 0.8f); }
     lastSt = st; }
+#ifdef SB_IOS
+  if (shCloseAt > 0 && now_s() > shCloseAt && sb_native_sheet_kind() == SB_SHEET_CAST_DISCOVERY) {
+    shCloseAt = 0;
+    ph_sheet_close();
+  }
+#endif
 }
 
 /* the cast sheets' card: the bar's liquid glass over the page, darker for what is on it */
@@ -643,6 +653,7 @@ static void tv_add_ip(const char *ip) { struct in_addr t; if (inet_pton(AF_INET,
   if (j == ntv && ntv < 16) { Tv *tv = &tvs[ntv++]; memset(tv, 0, sizeof *tv); snprintf(tv->ip, sizeof tv->ip, "%s", ip); snprintf(tv->name, sizeof tv->name, "%s", ip); tv->kind = K_LG; tv->stAt = now_s(); } /* (an LG is the one we can open the app on; our app answering is tried first anyway) */
   Tv keep = tvs[j < ntv ? j : ntv - 1]; pthread_mutex_unlock(&mu); remember(&keep); padIp = 0; connect_tv(j < ntv ? j : ntv - 1); }
 static void pad_add(int i) { (void)i; char ip[20]; pthread_mutex_lock(&mu); snprintf(ip, sizeof ip, "%s", ipBuf); pthread_mutex_unlock(&mu); tv_add_ip(ip); }
+#ifndef SB_IOS
 static float pad_h(int md) { return md == PAD_HEX ? 92 + 108 + 80 + 5 * 100 : 92 + 108 + 80 + 4 * 100 + (md != PAD_CODE ? 110 : 0); }
 /* an Android TV's pairing code: six characters, 0-9 and A-F, sent as the sixth is typed */
 static void pad_hex_draw(float y, float cw) {
@@ -714,8 +725,13 @@ static void sh_draw(float a) {
     text_draw(al, SB_W / 2, ay + ah / 2 - text_line_height(F_SMALL - 1) / 2.0f, F_SMALL - 1, 600, WHITE_A(pr ? 240 : 140), 0, 0, ALIGN_CENTER); if (md < 0) hit_act(ax, ay, aw, ah, ip_open, 0, 0); }
   gfx_opacity_pop(); gfx_opacity_pop();
 }
+#endif
 static void sh_gone(void) { shOpen = 0; shCloseAt = 0; padIp = 0; atvCodeWait = 0; /* (an Android TV pairing: given up) */ pthread_mutex_lock(&mu); int pairing = CX.st == CX_PAIR; pthread_mutex_unlock(&mu); if (pairing) { pthread_mutex_lock(&mu); CX.stop = 1; pthread_mutex_unlock(&mu); } if (!cast_connected()) { free(pendingPlay); pendingPlay = NULL; LFP.on = 0; } }
+#ifdef SB_IOS
+static const PhSheet castSheet = { .gone = sh_gone, .native_kind = SB_SHEET_CAST_DISCOVERY };
+#else
 static const PhSheet castSheet = { sh_draw, NULL, sh_gone };
+#endif
 
 /* ---- the remote: what plays on the TV, its bar (a tap or a drag seeks), play/pause, 10 s back and on, stop, and
    the arrows for the TV's own pages ---- */
@@ -914,6 +930,7 @@ static void rm_stop_btn(float sx, float cy, float r) { rm_btn(sx, cy, r, NULL, 0
 static float flyTx, flyTy = -1, flyTw, flyTh; static int rmDrew; /* (the mini player's place, and when the remote was last drawn: the picture flies over whichever is on top) */
 static void fly_draw(float x, float y, float h); static void morph_draw(float e, float x, float y, float h); static void morph_panel(float e, float x, float y, float h); static void morph_art(float e, float x, float y, float h); float ph_sheet_pulled(void); static float rmMorphK;
 static struct { float x, y, w, h, k, sx, sy, sw, sh; int on; double at; } FLY; /* x..h: its picture; sx..sh: the remote's panel, both as they were let go */ static float rmLastA; /* the remote let go while a title plays: its picture flies into the mini player's (from where it was) */
+#ifndef SB_IOS
 static void rm_draw(float a) {
   if (0 && rmOpen && a < rmLastA - 0.002f && rmLastA > 0.5f && !rmView && FLY.w > 0) { pthread_mutex_lock(&mu); int act = !strcmp(CX.ts, "playing") || !strcmp(CX.ts, "paused"); pthread_mutex_unlock(&mu);
     if (act) { rmOpen = 0; FLY.on = 1; FLY.at = now_s(); if (rmMorphK > 0 && flyTy >= 0) { float e = rmMorphK, tw = flyTh * 16 / 9; /* (pulled part way already: it goes on from there) */
@@ -1023,8 +1040,14 @@ static void rm_draw(float a) {
   gfx_offset_pop(); gfx_opacity_pop(); gfx_clip_pop();
   if (rmMorph) { gfx_opacity_pop(); morph_art(rmMorphK, flyTx, flyTy, flyTh); }
 }
+#endif
 static void rm_gone(void) { rmLastA = 0; rmOpen = 0; rmDrag = -1; rmView = 0; rmHH = -1; }
+#ifdef SB_IOS
+static const PhSheet remoteSheet = { .gone = rm_gone, .native_kind = SB_SHEET_CAST_REMOTE };
+#include "cast_native.inc"
+#else
 static const PhSheet remoteSheet = { rm_draw, NULL, rm_gone, 1500 };
+#endif
 /* the mini player, over the app's bar while a title plays on the TV (as the streaming apps keep theirs): its picture, its
    name and the TV's, play/pause and stop; how far along it is as a line at its foot; a tap anywhere else opens the remote */
 /* the picture on its way from the remote into the mini player (x, y, h: the mini player's place), over everything */

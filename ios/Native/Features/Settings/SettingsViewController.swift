@@ -253,6 +253,7 @@ private final class SettingsViewController: UIViewController {
     }
 
     private func open(_ row: PanelRow, from cell: UIView) {
+        guard page == sb_settings_page(), presentedViewController == nil, parent?.presentedViewController == nil else { return }
         sb_panel_activity()
         guard !row.options.isEmpty else {
             row.action?(row.argument, 0)
