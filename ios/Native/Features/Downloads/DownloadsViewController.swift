@@ -257,7 +257,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     }
 
     private func setUpDataSource() {
-        let registration = UICollectionView.CellRegistration<DownloadListCell, Row> {
+        let registration = UICollectionView.CellRegistration<ArtworkListCell, Row> {
             [weak self] cell, _, row in self?.configure(cell, for: row)
         }
         data = UICollectionViewDiffableDataSource<Section, Row>(collectionView: list) { view, path, row in
@@ -369,7 +369,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         }
     }
 
-    private func configure(_ cell: DownloadListCell, for row: Row) {
+    private func configure(_ cell: ArtworkListCell, for row: Row) {
         let ids = members(of: row)
         guard let id = ids.first, let entry = entries[id] else { return }
         var content = UIListContentConfiguration.subtitleCell()

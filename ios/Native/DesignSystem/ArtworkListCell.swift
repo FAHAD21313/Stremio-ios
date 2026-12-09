@@ -1,7 +1,7 @@
 import UIKit
 
 @MainActor
-final class DownloadListCell: UICollectionViewListCell {
+class ArtworkListCell: UICollectionViewListCell {
     private var poster = ""
     private var request: Operation?
     private var image: UIImage?

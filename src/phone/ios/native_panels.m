@@ -30,6 +30,10 @@ extern int sb_native_home_scroll_top(void *controller);
 extern void *sb_native_streams_create(void);
 extern void sb_native_streams_update(void *controller, int opened);
 extern void sb_native_streams_pause(void *controller);
+extern void *sb_native_collections_create(void);
+extern void sb_native_collections_update(void *controller);
+extern void sb_native_collections_pause(void *controller);
+extern void sb_native_collections_scroll_top(void *controller);
 extern void *sb_native_card_menu_create(void);
 extern void sb_native_card_menu_update(void *controller, int opened);
 extern void sb_native_card_menu_pause(void *controller);
@@ -44,6 +48,7 @@ static UIViewController *login;
 static UIViewController *splash;
 static UIViewController *home;
 static UIViewController *streams;
+static UIViewController *collections;
 static UIViewController *card_menu;
 
 static void mount(UIViewController *controller, UIViewController *host) {
@@ -66,6 +71,8 @@ int ios_search_visible(void) { return search.parentViewController != nil; }
 int ios_downloads_visible(void) { return downloads.parentViewController != nil; }
 int ios_login_visible(void) { return login.parentViewController != nil; }
 int ios_home_visible(void) { return home.parentViewController != nil; }
+int ios_collections_visible(void) { return collections.parentViewController != nil; }
+void ios_collections_scroll_top(void) { if (ios_collections_visible()) sb_native_collections_scroll_top((__bridge void *)collections); }
 int ios_native_sheet_visible(void) { return streams.parentViewController != nil; }
 int ios_home_scroll_top(void) { return ios_home_visible() && sb_native_home_scroll_top((__bridge void *)home); }
 int ios_login_resign(void) { return ios_login_visible() && sb_native_login_resign((__bridge void *)login); }
@@ -78,6 +85,7 @@ int ios_panels_owns_frame(void) {
          (splash.parentViewController && splash_up()) ||
          (ios_login_visible() && sb_login_native_active()) ||
          (ios_home_visible() && sb_home_active()) ||
+         (ios_collections_visible() && sb_collections_active()) ||
          (ios_search_visible() && sb_search_active()) ||
          (ios_downloads_visible() && sb_downloads_active()) ||
          (ios_library_visible() && app_allows_native_library()) ||
@@ -130,6 +138,11 @@ void ios_panels_update(int foreground) {
       sb_native_downloads_pause((__bridge void *)downloads);
       unmount(downloads);
     }
+    int should_show_collections = ready && sb_collections_active() && !should_show_search;
+    if (ios_collections_visible() && (!should_show_collections || collections.parentViewController != host)) {
+      sb_native_collections_pause((__bridge void *)collections);
+      unmount(collections);
+    }
     int should_show_menu = ready && sb_card_menu_active();
     if (card_menu.parentViewController && (!should_show_menu || card_menu.parentViewController != host)) {
       sb_native_card_menu_pause((__bridge void *)card_menu);
@@ -162,6 +175,11 @@ void ios_panels_update(int foreground) {
         if (!downloads) downloads = (__bridge_transfer UIViewController *)sb_native_downloads_create();
         if (!downloads.parentViewController) mount(downloads, host);
         sb_native_downloads_update((__bridge void *)downloads);
+      }
+      if (should_show_collections) {
+        if (!collections) collections = (__bridge_transfer UIViewController *)sb_native_collections_create();
+        if (!collections.parentViewController) mount(collections, host);
+        sb_native_collections_update((__bridge void *)collections);
       }
       if (sb_sidebar_requested() && !host.presentedViewController) {
         if (!sidebar) sidebar = (__bridge_transfer UIViewController *)sb_native_sidebar_create();

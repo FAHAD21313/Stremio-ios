@@ -25,6 +25,8 @@ catalog ordering, paging, recommendation selection, and live availability.
 The rating deck uses SwiftUI with the existing watched-title and taste state.
 The UIKit stream picker keeps the source request, watched state, playback,
 external-player routing and download actions in the existing C services.
+Collections, related titles and cast filmographies share a UIKit catalog
+surface with collection playback, watched state and download actions.
 
 Run `bash tests/iosservices/run.sh` to exercise service dispatch order, HTTP and file
 callbacks, and disk persistence without starting SDL. Run **iOS IPA** manually from
@@ -56,6 +58,8 @@ number>**. CI omits private integration keys.
 - Open streams from Home, Search, Library and an episode. Check staggered
   addon results, switching tabs, picking a stream, watching state, copying its
   link, handing off to an external player, casting and choosing a download.
+- Open collections, actor filmographies and related titles. Verify the resume
+  target, collection-wide and individual actions, and titles whose IDs resolve later.
 
 ## Settings and iPad sidebar
 
