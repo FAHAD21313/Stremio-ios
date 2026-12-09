@@ -36,6 +36,12 @@ extern void sb_native_dialogs_pause(void *controller);
 extern void *sb_native_episode_downloads_create(void);
 extern void *sb_native_profiles_create(void);
 extern void *sb_native_cast_create(void);
+extern void *sb_native_live_create(void);
+extern void sb_native_live_update(void *controller);
+extern void sb_native_live_pause(void *controller);
+extern void sb_native_live_scroll_top(void *controller);
+extern void *sb_native_guide_create(void);
+extern void *sb_native_qr_create(void);
 extern void *sb_native_collections_create(void);
 extern void sb_native_collections_update(void *controller);
 extern void sb_native_collections_pause(void *controller);
@@ -65,6 +71,10 @@ static UIViewController *profiles;
 static unsigned profiles_session;
 static UIViewController *cast_sheet;
 static unsigned cast_sheet_session;
+static UIViewController *live;
+static UIViewController *guide;
+static UIViewController *qr;
+static unsigned qr_session;
 static UIViewController *collections;
 static UIViewController *title;
 static UIViewController *card_menu;
@@ -93,9 +103,12 @@ int ios_collections_visible(void) { return collections.parentViewController != n
 void ios_collections_scroll_top(void) { if (ios_collections_visible()) sb_native_collections_scroll_top((__bridge void *)collections); }
 int ios_title_visible(void) { return title.parentViewController != nil; }
 int ios_profiles_visible(void) { return profiles.parentViewController != nil; }
+int ios_live_visible(void) { return live.parentViewController != nil; }
+void ios_live_scroll_top(void) { if (ios_live_visible()) sb_native_live_scroll_top((__bridge void *)live); }
 void ios_title_scroll_top(void) { if (ios_title_visible()) sb_native_title_scroll_top((__bridge void *)title); }
 int ios_native_sheet_visible(void) {
-  return streams.parentViewController || dialogs.parentViewController || episode_downloads.parentViewController || cast_sheet.parentViewController;
+  return streams.parentViewController || dialogs.parentViewController || episode_downloads.parentViewController ||
+         cast_sheet.parentViewController || guide.parentViewController || qr.parentViewController;
 }
 int ios_home_scroll_top(void) { return ios_home_visible() && sb_native_home_scroll_top((__bridge void *)home); }
 int ios_login_resign(void) { return ios_login_visible() && sb_native_login_resign((__bridge void *)login); }
@@ -110,11 +123,14 @@ int ios_panels_owns_frame(void) {
          (ios_home_visible() && sb_home_active()) ||
          (ios_collections_visible() && sb_collections_active()) ||
          (ios_title_visible() && sb_title_active()) ||
+         (ios_live_visible() && sb_live_grid_active()) ||
          (ios_search_visible() && sb_search_active()) ||
          (ios_downloads_visible() && sb_downloads_active()) ||
          (ios_library_visible() && app_allows_native_library()) ||
          (card_menu.parentViewController && sb_card_menu_active()) ||
          (ios_profiles_visible() && sb_profiles_editor_active()) ||
+         (guide.parentViewController && sb_guide_active()) ||
+         (qr.parentViewController && sb_native_qr_active()) ||
          (ios_sidebar_visible() && sb_sidebar_requested());
 }
 
@@ -146,6 +162,17 @@ void ios_panels_update(int foreground) {
     if (cast_sheet.parentViewController && (!should_show_cast || cast_sheet.parentViewController != host || cast_sheet_session != sheet_session)) {
       unmount(cast_sheet);
       cast_sheet = nil;
+    }
+    int should_show_guide = ready && sb_guide_active();
+    if (guide.parentViewController && (!should_show_guide || guide.parentViewController != host)) {
+      unmount(guide);
+      guide = nil;
+    }
+    SBNativeQR qr_state = sb_native_qr_state();
+    int should_show_qr = host && app_splash_done && !splash_up() && !saver_on() && qr_state.active;
+    if (qr.parentViewController && (!should_show_qr || qr.parentViewController != host || qr_session != qr_state.session)) {
+      unmount(qr);
+      qr = nil;
     }
     int should_show_splash = host && splash_up();
     if (!should_show_splash || splash.parentViewController != host) unmount(splash);
@@ -190,6 +217,11 @@ void ios_panels_update(int foreground) {
     if (ios_title_visible() && (!should_show_title || title.parentViewController != host)) {
       sb_native_title_pause((__bridge void *)title);
       unmount(title);
+    }
+    int should_show_live = ready && sb_live_grid_active() && !should_show_search;
+    if (ios_live_visible() && (!should_show_live || live.parentViewController != host)) {
+      sb_native_live_pause((__bridge void *)live);
+      unmount(live);
     }
     int should_show_menu = ready && sb_card_menu_active();
     if (card_menu.parentViewController && (!should_show_menu || card_menu.parentViewController != host)) {
@@ -240,6 +272,11 @@ void ios_panels_update(int foreground) {
         if (!title) title = (__bridge_transfer UIViewController *)sb_native_title_create();
         if (!title.parentViewController) mount(title, host);
         sb_native_title_update((__bridge void *)title);
+      }
+      if (should_show_live) {
+        if (!live) live = (__bridge_transfer UIViewController *)sb_native_live_create();
+        if (!live.parentViewController) mount(live, host);
+        sb_native_live_update((__bridge void *)live);
       }
       if (sb_sidebar_requested() && !host.presentedViewController) {
         if (!sidebar) sidebar = (__bridge_transfer UIViewController *)sb_native_sidebar_create();
@@ -294,6 +331,19 @@ void ios_panels_update(int foreground) {
         mount(cast_sheet, host);
       } else if (host.view.subviews.lastObject != cast_sheet.view) {
         [host.view bringSubviewToFront:cast_sheet.view];
+      }
+    }
+    if (should_show_guide && !guide) {
+      guide = (__bridge_transfer UIViewController *)sb_native_guide_create();
+      mount(guide, host);
+    }
+    if (should_show_qr) {
+      if (!qr) {
+        qr_session = qr_state.session;
+        qr = (__bridge_transfer UIViewController *)sb_native_qr_create();
+        mount(qr, host);
+      } else if (host.view.subviews.lastObject != qr.view) {
+        [host.view bringSubviewToFront:qr.view];
       }
     }
   }

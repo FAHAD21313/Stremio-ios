@@ -15,6 +15,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#ifdef SB_IOS
+#include "phone/ios/native_guide.h"
+static unsigned qr_session;
+#endif
 
 #define PAD_X 48.0f
 #define CW (680.0f + 2 * PAD_X)  /* 680 of content inside its padding */
@@ -51,15 +55,23 @@ void qrcard_close(void) { if (!Q.open || Q.closing) return; Q.closing = 1; timer
 static int key(int k) { (void)k; if (Q.closing) finish(); else qrcard_close(); return 1; } /* any key, Back too */
 static void tick(float dt) {
   if (!Q.open) return; /* (gone: the app keeps ticking overlays it has shown; a closed card asks nothing more) */
-  timer_tick(&Q.in, dt); timer_tick(&Q.tick, dt); sglass_tick(&glass, dt);
+  timer_tick(&Q.in, dt); timer_tick(&Q.tick, dt);
+#ifndef SB_IOS
+  sglass_tick(&glass, dt);
+#endif
   if (Q.closing) { if (timer_tick(&Q.out, dt) >= 1) finish(); return; }
   double now = app_now();
   if (!Q.done && Q.o.check && now >= Q.nextPoll) { Q.nextPoll = now + POLL;
-    if (Q.o.check(Q.o.ud)) { Q.done = 1; layout(); timer_start(&Q.tick, 0.3f); Q.closeAt = now + Q.o.doneHold; } }
+    if (Q.o.check(Q.o.ud)) { Q.done = 1;
+#ifndef SB_IOS
+      layout();
+#endif
+      timer_start(&Q.tick, 0.3f); Q.closeAt = now + Q.o.doneHold; } }
   if (Q.done && now >= Q.closeAt) qrcard_close();
 }
+#ifndef SB_IOS
 static void outside(int a, int b) { (void)a; (void)b; qrcard_close(); } /* a click anywhere closes it too */
-static void draw(void) {
+static void qr_card_draw(void) {
   if (!Q.open) return;
   float ia = Q.in.on ? quint(timer_x(&Q.in)) : 1, a = ia, dy = 18 * (1 - ia), sc = 0.97f + 0.03f * ia;
   if (Q.closing) { float x = timer_x(&Q.out), o = x / (0.18f / 0.22f); a = 1 - (o > 1 ? 1 : o); float t = quint(x); dy = 14 * t; sc = 1 - 0.03f * t; }
@@ -96,7 +108,18 @@ static void draw(void) {
   }
   gfx_scale_pop(); gfx_offset_pop(); gfx_opacity_pop();
 }
-static Screen card = { NULL, NULL, key, tick, draw, NULL, NULL, NULL };
+static Screen card = { NULL, NULL, key, tick, qr_card_draw, NULL, NULL, NULL };
+#else
+static Screen card = { .key = key, .tick = tick };
+int sb_native_qr_active(void) { return Q.open && app_overlay == &card; }
+int sb_native_qr_over(const void *screen) { return sb_native_qr_active() && under == screen; }
+SBNativeQR sb_native_qr_state(void) {
+  if (!sb_native_qr_active()) return (SBNativeQR){0};
+  return (SBNativeQR){ .title = Q.done ? Q.doneTitle : Q.title, .message = Q.done ? Q.doneSub : Q.sub,
+    .url = Q.url, .shown = Q.shown, .session = qr_session, .active = 1, .done = Q.done, .code = Q.o.code };
+}
+void sb_native_qr_close(unsigned session) { if (sb_native_qr_active() && session == qr_session) qrcard_close(); }
+#endif
 void qrcard_show(const QrCardOpts *o) {
   if (Q.open) finish(); /* one card at a time: the one there is replaced */
   memset(&Q, 0, sizeof Q); Q.o = *o; Q.open = 1;
@@ -104,8 +127,13 @@ void qrcard_show(const QrCardOpts *o) {
   snprintf(Q.url, sizeof Q.url, "%s", o->url ? o->url : ""); if (Q.url[0]) httpd_url_shown(Q.url, Q.shown, sizeof Q.shown);
   snprintf(Q.doneTitle, sizeof Q.doneTitle, "%s", o->doneTitle ? o->doneTitle : ""); snprintf(Q.doneSub, sizeof Q.doneSub, "%s", o->doneSub ? o->doneSub : "");
   Q.o.title = Q.o.sub = Q.o.url = Q.o.doneTitle = Q.o.doneSub = NULL; /* the caller's strings may not live on */
-  layout(); timer_start(&Q.in, 0.3f); Q.nextPoll = app_now() + POLL;
+  timer_start(&Q.in, 0.3f); Q.nextPoll = app_now() + POLL;
+#ifdef SB_IOS
+  ++qr_session;
+#else
+  layout();
   sglass_bake(&glass, SB_W / 2 - CW / 2, SB_H / 2 - Q.h / 2, CW, Q.h); /* where it settles */
+#endif
   if (app_overlay != &card) under = app_overlay; app_overlay = &card;
 }
 

@@ -49,6 +49,9 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#ifdef SB_IOS
+#include "phone/ios/native_guide.h"
+#endif
 
 /* the page: the words' column on the start side, the picture's frame on the other, the dots and keys at the foot */
 #define MX 88.0f
@@ -975,11 +978,19 @@ static void hints(float a) {
 static int chainTour; /* (the version's card is open: the tour comes when it has gone) */
 static int tour_due_again(void) { const char *g = store_get("guideVer", ""); return store_get("guideSeen", NULL) && strcmp(g, GUIDE_VER) != 0; }
 static void open_guide(int tour);
-static void finish(void) { W.open = W.closing = 0; W.fromSignIn = 0; app_ambient_guide(0); if (app_overlay == &card) app_overlay = NULL; sglass_free(&glass);
-  for (int s = 0; s < 2; s++) gfx_target_free(&pic[s]); picOk = -1; }
+static void finish(void) {
+  W.open = W.closing = 0; W.fromSignIn = 0; if (app_overlay == &card) app_overlay = NULL;
+#ifndef SB_IOS
+  app_ambient_guide(0); sglass_free(&glass);
+  for (int s = 0; s < 2; s++) gfx_target_free(&pic[s]); picOk = -1;
+#endif
+}
 /* it lets go of the keys at once (Home answers the next press) and fades out calmly over it */
 static void close_guide(void) {
-  if (!W.open || W.closing) return; W.closing = 1; timer_start(&W.out, 0.75f); app_ambient_guide(2);
+  if (!W.open || W.closing) return; W.closing = 1; timer_start(&W.out, 0.75f);
+#ifndef SB_IOS
+  app_ambient_guide(2);
+#endif
   store_set("whatsNewSeen", W.ver); store_set("guideSeen", "1"); if (W.tour) store_set("guideVer", GUIDE_VER);
   if (app_overlay == &card) app_overlay = NULL;
 }
@@ -1050,11 +1061,15 @@ static void follow(void) {
 static void tick(float dt) {
   if (custOn > 0 && --custOn == 0) { pstudio_demo_free(); homeedit_demo_free(); } /* (no page drew the studios last frame: their pictures let go) */
   follow();
-  timer_tick(&W.in, dt); timer_tick(&W.sw, dt); tween_tick(&W.dot, dt); tween_tick(&W.focus, dt); tween_tick(&W.tipK, dt); nudge_tick(&W.nudge, dt); sglass_tick(&glass, dt);
+  timer_tick(&W.in, dt); timer_tick(&W.sw, dt); tween_tick(&W.dot, dt); tween_tick(&W.focus, dt); tween_tick(&W.tipK, dt); nudge_tick(&W.nudge, dt);
+#ifndef SB_IOS
+  sglass_tick(&glass, dt);
+#endif
   float want = best_on() ? 1 : 0; if (W.knob.to != want) tween_to(&W.knob, want, 0.24f, EASE_OUT); tween_tick(&W.knob, dt);
   if (W.closing && timer_tick(&W.out, dt) >= 1) { finish(); if (chainTour) { chainTour = 0; fprintf(stderr, "[guide] the card gone: the %s tour, once for this update\n", GUIDE_VER); open_guide(1); } }
 }
-static void draw(void) {
+#ifndef SB_IOS
+static void welcome_guide_draw(void) {
   if (!W.open) return;
   measure();
   double now = app_now(); int sw = W.sw.on;
@@ -1083,7 +1098,10 @@ static void draw(void) {
   page_dots(SB_W / 2, BOTY); hints(1);
   gfx_opacity_pop();
 }
-static Screen card = { NULL, NULL, key, tick, draw, NULL, NULL, NULL };
+static Screen card = { NULL, NULL, key, tick, welcome_guide_draw, NULL, NULL, NULL };
+#else
+static Screen card = { .key = key, .tick = tick };
+#endif
 int welcome_is_open(void) { return W.open; }
 int welcome_covers(void) { return W.open && !W.closing && !W.in.on && app_overlay == &card; }
 
@@ -1157,16 +1175,28 @@ static void open_guide(int tour) {
   { char ts[400]; size_t k = 0; ts[0] = 0; for (int i = 0; i < W.n && k + 40 < sizeof ts; i++) k += (size_t)snprintf(ts + k, sizeof ts - k, "%s%.30s", i ? " | " : "", W.p[i].title); fprintf(stderr, "[guide] %s, %d pages: %s\n", tour ? "first start" : "what's new", W.n, ts); } /* (the log says what a user saw) */
   W.open = 1; W.closing = 0; W.cur = W.from = W.step = W.fromStep = 0; W.lg = 0; W.pageAt = W.stepAt = app_now(); W.sw.on = 0; tween_set(&W.dot, 0); tween_set(&W.focus, 0);
   tween_set(&W.knob, best_on() ? 1 : 0); memset(&W.nudge, 0, sizeof W.nudge); W.speed[0] = 0; W.doneAt = 0; memset(orbs, 0, sizeof orbs); W.tipWant = 0; tween_set(&W.tipK, 0);
-  timer_start(&W.in, 0.9f); sglass_bake(&glass, 0, 0, SB_W, SB_H); app_ambient_guide(1); app_overlay = &card;
+  timer_start(&W.in, 0.9f);
+#ifndef SB_IOS
+  sglass_bake(&glass, 0, 0, SB_W, SB_H); app_ambient_guide(1);
+#endif
+  app_overlay = &card;
 }
 static int env_on(const char *k) { const char *v = getenv(k); return v && *v && strcmp(v, "0"); }
 /* once Home is up and nothing else is open: the first start ever (the tour), or the first start of a new version */
 /* a guide or the version's page is due (the first start, or a new version): its pictures are got ready from the start */
 static int due = -1;
 static int is_due(void) { if (due < 0) { int has = load(); const char *seen = store_get("whatsNewSeen", ""); due = getenv("SB_GUIDE") || getenv("SB_WHATSNEW") || (!store_get("guideSeen", NULL) && !seen[0]) || (has && strcmp(seen, W.ver)) || tour_due_again(); } return due; }
-int welcome_ready(void) { return !is_due() || W.checked || preload(); }
+int welcome_ready(void) {
+#ifdef SB_IOS
+  return 1;
+#else
+  return !is_due() || W.checked || preload();
+#endif
+}
 void welcome_tick(void) {
+#ifndef SB_IOS
   if (W.open || (!W.checked && is_due())) { int r = preload(); static double since; if (!since) since = app_now(); if (!W.open && !r && app_now() - since < 4) return; } /* (kept fresh while it shows; it opens once they are in, 4 s at most) */
+#endif
   if (W.checked || W.open || !app_splash_done || SCR != SCR_HOME || app_overlay || app_idle() < 1.2f || player_open()) return; /* (a film loading or playing, a phone's too: never the guide over it; it waits for Home) */
   W.checked = 1; if (getenv("SB_STRESS")) return;
 #ifdef SB_PHONE
@@ -1193,4 +1223,8 @@ const char *welcome_github_url(void) { if (!W.url[0]) load();
   if (W.gh[0] && strstr(W.gh, "github.com/stremio-origin/")) return "https://github.com/stremio-origin/android-phone"; /* (a phone: its own repository, not the TV's) */
 #endif
   return W.gh; }
+
+#ifdef SB_IOS
+#include "welcome_native.inc"
+#endif
 

@@ -31,6 +31,10 @@ extern int phGhost; int pplat_held(void);
 #include "ui/widgets.h"
 #include "ui/palette.h"
 #include "ui/glass.h"
+#ifdef SB_IOS
+#include "phone/ios/native_bridge.h"
+static unsigned live_grid_revision;
+#endif
 
 #define DK RGB(10, 9, 15)
 #define GOLD RGB(0xf5, 0xc5, 0x18)
@@ -108,6 +112,9 @@ static unsigned kept_sig(void) { /* the favourites and recent ones as they are: 
   for (int i = 0; i < r.n; i++) for (const char *q = r.items[i].id; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u;
   itemlist_clear(&p); itemlist_clear(&r); return h; }
 static void tabs_build(void) {
+#ifdef SB_IOS
+  ++live_grid_revision;
+#endif
   for (int i = 0; i < ntab; i++) tab_free(&tab[i]); ntab = 0;
   int tot = all_total(); Tab *all = tab_new(T("All channels"), tot);
   if (all) for (int c = 0; c < live_catalogs(); c++) { const LiveCh *ch; int n = live_catalog(c, NULL, &ch); for (int i = 0; i < n; i++) all->p[all->n++] = &ch[i]; }
@@ -170,6 +177,7 @@ static void pg_tab_pick(int i, int b) { (void)b; if (i < 0 || i >= ntab || i == 
   if (tab_find(i, PG.sel) < 0 && tab[i].n) pg_select(tab[i].p[0]); }
 static char touchId[64]; static double touchAt; /* the tile under the finger: a tap previews it (on lifting), a hold opens its menu and leaves the preview alone */
 static void tile_focus(int i, int b) { (void)b; const Tab *t = pg_tab(); if (!t || i < 0 || i >= t->n) return; PG.tapWas = 0; snprintf(touchId, sizeof touchId, "%s", t->p[i]->id); touchAt = app_now(); }
+#ifndef SB_IOS
 static void pg_grow(void);
 static void play_act(int a, int b) { (void)a; (void)b; pg_grow(); }
 static void fav_act(int a, int b) { (void)a; (void)b; fav_toggle(pg_sel()); }
@@ -186,14 +194,21 @@ static void acts_row(float x, float y, const char *id, int fav) {
     uint32_t c = col_mix(WHITE_A(235), ACC3 | 0xff000000u, ok); float icx = x + h / 2 - 20, icy = y + h / 2 - 20;
     float pop = 1 + 0.22f * sinf(ok * (float)M_PI) * (onT.to != onT.v || (ok > 0.02f && ok < 0.98f)); gfx_scale_push(pop, pop, icx + 20, icy + 20); icon_draw("star", icx, icy, 40, c); gfx_scale_pop();
     gfx_scale_pop(); hit_act(x, y, h, h, fav_act, 0, 0); } }
+#endif
 
 static void pg_enter(const void *params) { (void)params; extern int app_entered_by_swipe; live_refresh(0);
+#ifdef SB_IOS
+  ++live_grid_revision;
+#endif
   if (app_entered_by_swipe && ntab) { PG.entered = 1; return; } /* (back to it: as it was) */
   if (!ntab) tabs_build(); else tabs_fresh(&PG.cur);
   PG.cur = 0; PG.v.pos = 0; PG.v.vel = 0; PG.tv.pos = 0; PG.pl.set = 0; PG.openAt = PG.swapAt = app_now(); PG.entered = 1; PG.sel[0] = 0;
   if (playing[0] && tab_find(0, playing) >= 0) snprintf(PG.sel, sizeof PG.sel, "%s", playing); else if (ntab && tab[0].n) snprintf(PG.sel, sizeof PG.sel, "%s", tab[0].p[0]->id);
   fprintf(stderr, "[live] All channels: %d tabs, %d channels\n", ntab, ntab ? tab[0].n : 0); }
 static void pg_leave(void) { PG.entered = 0; }
+static float pvBox[4];
+int ph_live_box(float *r) { if (pvBox[2] < 1) return 0; memcpy(r, pvBox, sizeof pvBox); return 1; }
+#ifndef SB_IOS
 static float in_k(double delay, double dur) { double t = (app_now() - PG.openAt - delay) / dur; if (t <= 0) return 0; if (t >= 1) return 1; float k = (float)t; return 1 - (1 - k) * (1 - k) * (1 - k); }
 static void pg_tile(const LiveCh *c, float x, float y, float w, float h, int sel, float hold) {
   float pk = press_k(x, y, w, h), s = 1 - 0.04f * pk, cx = x + w / 2, cy = y + h / 2, r = 16;
@@ -266,7 +281,6 @@ static float pvWant[4]; static unsigned pvWantF; extern unsigned app_frame_no(vo
 /* the page swiped back as a card (drawn into a picture first, then placed): the preview's picture goes where its box is on that card, playing on */
 void ph_live_on_card(float cx, float cy, float k, float r) { (void)r; if (SCR != SCR_LIVE || pvWantF != app_frame_no() || pvWant[2] < 1) return; const LiveCh *f = pg_sel(); if (!f) return; Item it; live_item(f, &it);
   float x = cx + pvWant[0] * k, y = cy + pvWant[1] * k, w = pvWant[2] * k, h = pvWant[3] * k; lpk_want(&it, x, y, w, h); gfx_hole(x, y, w, h, 26 * k, 1); }
-static float pvBox[4]; int ph_live_box(float *r) { if (pvBox[2] < 1) return 0; memcpy(r, pvBox, sizeof pvBox); return 1; } /* where the preview's box was last drawn (a channel swiped away goes into it) */
 void ph_live_returned(int anim) { sideArmed = 0; returnedAt = app_now(); growing = 0; if (anim) { tween_set(&fullT, 1); backWait = 1; } else { tween_set(&fullT, 0); backWait = 0; } }
 static void pg_draw(void) {
   int ghost = phGhost; double now = app_now();
@@ -328,17 +342,33 @@ static void pg_draw(void) {
     lpk_draw(f ? f->id : NULL, f ? art_of(f) : NULL, x, yy, w, h, 26 * (1 - fk), 1, col_mix(c1, DK, 0.2f), c2); if (turnHold) gfx_hole(x, yy, w, h, 0, 1); /* (the player's picture, where the preview grew to) */
     gfx_scale_pop(); gfx_opacity_pop(); if (f && hits) hit_act(bx, by, bw, bh, play_act, 0, 0); }
 }
+#else
+float ph_live_full(void) { return 0; }
+void ph_live_on_card(float cx, float cy, float k, float r) { (void)cx; (void)cy; (void)k; (void)r; }
+void ph_live_returned(int anim) { (void)anim; returnedAt = app_now(); }
+#endif
 static int pg_key(int k) {
   if (k == K_OK) { if (PG.tapWas) { PG.tapWas = 0; pg_watch(); } return 1; } /* a tap on the chosen one: watch it (the first tap chose it) */
-  if (k == K_CH_UP) { scroll_top(&PG.v); return 1; }
+  if (k == K_CH_UP) {
+#ifdef SB_IOS
+    ios_live_scroll_top();
+#else
+    scroll_top(&PG.v);
+#endif
+    return 1;
+  }
   return 0; }
 static const Item *pg_focused(void) { static Item one; if (!touchId[0] || app_now() - touchAt > 0.3) return NULL; const LiveCh *c = ch_find(touchId); if (!c) return NULL; live_item(c, &one); return &one; } /* held: the channel's menu */
-static void pg_out(float k) { phone_out(pg_draw, k); }
 /* the player, opened from the preview, switched to another channel: the preview is on that one when it comes back */
 void ph_live_select(const char *id) { const LiveCh *c = id ? ch_find(id) : NULL; if (c) pg_select(c); }
 int ph_live_item(const char *id, Item *out) { const LiveCh *c = id ? ch_find(id) : NULL; if (!c) return 0; live_item(c, out); return 1; }
 static void pg_open(const Item *it) { const LiveCh *c = it ? ch_find(it->id) : NULL; touchId[0] = 0; if (c && strcmp(PG.sel, c->id)) { pg_select(c); pplat_haptic_k(HK_TICK, 0.35f); } } /* a short tap: the tile chose it for the preview, nothing more (held: its menu) */
+#ifdef SB_IOS
+Screen phLive = { .enter = pg_enter, .leave = pg_leave, .key = pg_key };
+#else
+static void pg_out(float k) { phone_out(pg_draw, k); }
 Screen phLive = { pg_enter, pg_leave, pg_key, NULL, pg_draw, pg_focused, pg_open, NULL, NULL, pg_out };
+#endif
 
 /* ================= Home's Live TV row ================= */
 static ItemList band; static double bandAt; static unsigned bandSig;
@@ -459,3 +489,7 @@ void ph_live_panel_state(int on) { panelOn = on; }
 /* the TV's All channels grid (screens/livehub.c, not on a phone): it never covers the page, the frame's clear is the page's */
 int hub_covers_page(void) { return 0; }
 uint32_t hub_frame_clear(uint32_t page, int live) { (void)live; return page; }
+
+#ifdef SB_IOS
+#include "live_phone_native.inc"
+#endif
