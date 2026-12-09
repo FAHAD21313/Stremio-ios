@@ -27,6 +27,8 @@ The UIKit stream picker keeps the source request, watched state, playback,
 external-player routing and download actions in the existing C services.
 Collections, related titles and cast filmographies share a UIKit catalog
 surface with collection playback, watched state and download actions.
+The native title page uses the existing play, resume, episode, download,
+spoiler, credit and ratings services.
 
 Run `bash tests/iosservices/run.sh` to exercise service dispatch order, HTTP and file
 callbacks, and disk persistence without starting SDL. Run **iOS IPA** manually from
@@ -60,6 +62,8 @@ number>**. CI omits private integration keys.
   link, handing off to an external player, casting and choosing a download.
 - Open collections, actor filmographies and related titles. Verify the resume
   target, collection-wide and individual actions, and titles whose IDs resolve later.
+- Check movie and series detail, hold-to-pick streams, episode spoilers, season
+  changes, reviews and return to the previous scroll position.
 
 ## Settings and iPad sidebar
 

@@ -9,6 +9,12 @@ func panelText(_ key: String) -> String {
     panelString(T(key))
 }
 
+func panelCountedText(_ key: String, _ replacements: (String, Int)...) -> String {
+    replacements.reduce(panelText(key)) { text, pair in
+        text.replacingOccurrences(of: "{\(pair.0)}", with: pair.1.formatted())
+    }
+}
+
 struct PanelOption: Equatable {
     let value: String
     let title: String

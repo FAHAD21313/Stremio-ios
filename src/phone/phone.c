@@ -1215,7 +1215,7 @@ static int key_down(SDL_Keycode sy, int cmd, int sh, int other, int rep) {
 #ifdef SB_IOS
   if ((ios_library_visible() || ios_settings_visible() || ios_sidebar_visible() || ios_search_visible() ||
        ios_downloads_visible() || ios_login_visible() || ios_home_visible() || ios_native_sheet_visible() ||
-       ios_collections_visible()) && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
+       ios_collections_visible() || ios_title_visible()) && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
                                sy == SDLK_RETURN || sy == SDLK_KP_ENTER || sy == SDLK_SPACE)) return 1;
 #endif
   if (sy == SDLK_TAB) { kf_move(sh ? 5 : 4, 0); return 1; }

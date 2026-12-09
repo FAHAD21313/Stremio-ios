@@ -25,6 +25,9 @@
 #define CASTN 12 /* the people: TMDB's, in billing order (directors and writers of a film first), as on the TV */
 #include "screens/detail.h"
 #include "core/rating.h"
+#ifdef SB_IOS
+#include "phone/ios/native_bridge.h"
+#endif
 
 typedef struct { const cJSON *v; char id[SB_VID], name[256], thumb[512], ov[700], date[32]; int ep, sn; } Ep;
 typedef struct { int sn, first, n; } Season;
@@ -104,7 +107,13 @@ static int held_long(float x, float y, float w, float h, double *since, float *p
   *prog = 0; if (!ph_pressed(x, y, w, h)) { *since = 0; return 0; } if (!*since) *since = app_now();
   float p = (float)((app_now() - *since - 0.12) / 0.45); *prog = p < 0 ? 0 : p > 1 ? 1 : p; if (holdFired != ph_last_press() && *prog < 1) ph_hold_feel(*prog); /* ticks rising with the swell */
   if (*prog >= 1 && holdFired != ph_last_press()) { holdFired = ph_last_press(); ph_hold_mark(); pplat_haptic_k(HK_POP, 1); return 1; } return 0; } /* (ph_hold_mark: what it opens under the finger, the stream list, takes no tap from its lift) */
-static int hold_ended(void) { return holdFired == ph_last_press(); }
+static int hold_ended(void) {
+#ifdef SB_IOS
+  return 0;
+#else
+  return holdFired == ph_last_press();
+#endif
+}
 /* as the TV's title page (screens/detail.c play_target): what Play plays is the series' place, state.video_id (the latest
    episode watched, or the next one once its credits were reached), else the first episode not yet watched (specials
    last), else the first; it is resumed only past a minute into that very episode, else it starts from its beginning */
@@ -335,7 +344,8 @@ static void coll_check(void) {
   if (ix >= 0) { char a[16], b[16]; snprintf(a, sizeof a, "%d", ix + 1); snprintf(b, sizeof b, "%d", c->n); snprintf(CL.line, sizeof CL.line, "%s \xc2\xb7 %s", T2("Part {n} of {m}", "n", a, "m", b), CL.name); } else snprintf(CL.line, sizeof CL.line, "%s", CL.name); }
 static void tick(float dt) { coll_check(); timer_tick(&D.in, dt); faces_tick(); cast_tick();
   { static unsigned lv; unsigned lvNow = lib_version() + (tw_ver() * 2u + (unsigned)tw_on()) * 7919u; /* (Trakt's marks move it too) */ if (lv != lvNow) { lv = lvNow; if (D.ne && D.meta) { int *w = watched_map(); if (w) { free(D.watched); D.watched = w; } } } } } /* (watched marks follow the library: a film finished, the series caught up, earlier ones rewatched) */
-static void draw(void) { ph_fly_ready(&D.it);
+#ifndef SB_IOS
+static void title_draw(void) { ph_fly_ready(&D.it);
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &D.v, 1); scroll_tick(&D.v);
   int wide = SB_W > SB_H; /* sideways (a tablet held flat), as on the TV: the picture fills the screen, the name, facts, pills and story on it */
   float y0 = -D.v.pos, coverH = SB_W * 9 / 16 + INS_T + 20; if (coverH > SB_H * 0.62f) coverH = SB_H * 0.62f; if (wide) coverH = SB_H; char buf[600];
@@ -468,13 +478,24 @@ static void sticky_logo(void) { if (!SL.on) return; SL.on = 0;
 static int key(int k) { if (k == K_CH_UP) { scroll_top(&D.v); return 1; } return 0; }
 static const Item *focused(void) { return NULL; }
 static int origin(float *x, float *y) { *x = SB_W / 2; *y = SB_H * 0.3f; return 1; }
-static void phDetail_out(float k) { phone_out(draw, k); }
-Screen phDetail = { enter, leave, key, tick, draw, focused, NULL, NULL, origin, phDetail_out };
+static void phDetail_out(float k) { phone_out(title_draw, k); }
+Screen phDetail = { enter, leave, key, tick, title_draw, focused, NULL, NULL, origin, phDetail_out };
+#else
+static int native_title_key(int key) {
+  if (key == K_CH_UP) { ios_title_scroll_top(); return 1; }
+  return 0;
+}
+Screen phDetail = { .enter = enter, .leave = leave, .key = native_title_key, .tick = tick };
+#endif
 /* what the card menu and the player ask of the title page */
 const char *detail_id(void) { return SCR == SCR_DETAIL ? D.it.id : ""; }
 void detail_open_streams(const char *vid) { for (int k = 0; k < D.ne; k++) if (!strcmp(D.eps[k].id, vid)) { ep_act(k, 0); return; } ph_streams_show(&D.it, vid, NULL); }
 void detail_refresh_watched(void) { cJSON *lit = lib_get(D.it.id); if ((lit || tw_on()) && D.watched && D.meta) lib_ep_watched_map(lit, js_arr(D.meta, "videos"), D.watched); }
 void detail_paint_lib(void) {}
+
+#ifdef SB_IOS
+#include "s_title_native.inc"
+#endif
 
 /* ---- a title's trailer in the player (the Trailer action, the held card's menu): as the TV's title page does ---- */
 #include "core/trailer.h"

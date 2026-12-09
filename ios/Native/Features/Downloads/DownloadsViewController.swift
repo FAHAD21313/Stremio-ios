@@ -213,7 +213,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         selection.isHidden = !selecting
         selectButton.setTitle(panelText(selecting ? "Done" : "Select"), for: .normal)
         selectAll.setTitle(panelText(!order.isEmpty && picked.count == order.count ? "Select none" : "Select all"), for: .normal)
-        deleteButton.setTitle(picked.isEmpty ? panelText("Delete") : downloadText("Delete {n}", ("n", picked.count)), for: .normal)
+        deleteButton.setTitle(picked.isEmpty ? panelText("Delete") : panelCountedText("Delete {n}", ("n", picked.count)), for: .normal)
         deleteButton.isEnabled = !picked.isEmpty && !deleting
         updateRoom()
     }
@@ -244,7 +244,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     private func updateRoom() {
         guard !order.isEmpty else { return }
         let bytes = entries.values.reduce(Int64(0)) { $0 + $1.received }
-        var parts = [downloadText("{n} downloads", ("n", order.count)), DownloadProgress.bytes(bytes)]
+        var parts = [panelCountedText("{n} downloads", ("n", order.count)), DownloadProgress.bytes(bytes)]
         if let freeSpace { parts.append("\(DownloadProgress.bytes(freeSpace)) \(panelText("free"))") }
         let text = parts.joined(separator: " · ")
         if room.title(for: .normal) != text { room.setTitle(text, for: .normal) }
@@ -395,17 +395,17 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             content.text = entry.collection ? entry.groupName : entry.name
             poster = entry.groupPoster
             if entry.collection {
-                subtitle.append(downloadText("{n} films", ("n", count)))
+                subtitle.append(panelCountedText("{n} films", ("n", count)))
             } else {
                 subtitle.append(entry.groupName)
                 subtitle.append(minEpisode > 0 && maxEpisode - minEpisode + 1 == count
-                                ? downloadText("Episodes {a}–{b}", ("a", minEpisode), ("b", maxEpisode))
-                                : downloadText("{n} episodes", ("n", count)))
+                                ? panelCountedText("Episodes {a}–{b}", ("a", minEpisode), ("b", maxEpisode))
+                                : panelCountedText("{n} episodes", ("n", count)))
             }
             if finished == count { subtitle.append(panelText("Downloaded")) }
             else if members.contains(where: \.choosing) { subtitle.append(panelText("Finding streams")) }
             else if members.contains(where: \.running) {
-                subtitle.append(downloadText("Downloading  {a} of {b}", ("a", finished), ("b", count)))
+                subtitle.append(panelCountedText("Downloading  {a} of {b}", ("a", finished), ("b", count)))
             } else if members.contains(where: \.failed) {
                 subtitle.append(panelText("Some have no stream: open to try again"))
             } else {

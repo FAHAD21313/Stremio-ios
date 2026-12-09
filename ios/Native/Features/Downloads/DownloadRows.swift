@@ -70,12 +70,6 @@ func readDownloads() -> [DownloadEntry] {
     return snapshot.entries
 }
 
-func downloadText(_ key: String, _ replacements: (String, Int)...) -> String {
-    replacements.reduce(panelText(key)) { text, pair in
-        text.replacingOccurrences(of: "{\(pair.0)}", with: pair.1.formatted())
-    }
-}
-
 struct DownloadProgress {
     let received: Int64
     let total: Int64
@@ -101,9 +95,9 @@ struct DownloadProgress {
             let seconds = (total - received) / speed
             let eta: String
             if seconds >= 3600 {
-                eta = downloadText("{n} h left", ("n", Int(seconds / 3600)))
+                eta = panelCountedText("{n} h left", ("n", Int(seconds / 3600)))
             } else if seconds >= 60 {
-                eta = downloadText("{m} min left", ("m", Int(seconds / 60)))
+                eta = panelCountedText("{m} min left", ("m", Int(seconds / 60)))
             } else {
                 eta = panelText("Less than a minute left")
             }

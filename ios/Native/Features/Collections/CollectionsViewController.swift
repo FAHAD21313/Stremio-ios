@@ -129,7 +129,7 @@ private final class CollectionsViewController: UIViewController, UICollectionVie
         status.isHidden = status.text == nil
         let model = CollectionPageHeader.Model(
             imageURL: panelString(url), summary: panelString(state.subtitle), overview: panelString(state.overview),
-            watched: state.watched == 0 ? "" : downloadText("{n} of {m} watched", ("n", Int(state.watched)), ("m", Int(state.count))),
+            watched: state.watched == 0 ? "" : panelCountedText("{n} of {m} watched", ("n", Int(state.watched)), ("m", Int(state.count))),
             play: panelString(state.play_title), progress: state.play_progress,
             collection: state.collection != 0, person: state.person != 0, expanded: expanded,
             inLibrary: state.all_library != 0, allWatched: state.all_watched != 0, downloaded: state.all_downloaded != 0
@@ -182,10 +182,10 @@ private final class CollectionsViewController: UIViewController, UICollectionVie
         content.text = panelString(card.card.title)
         content.textProperties.font = .preferredFont(forTextStyle: .headline)
         content.textProperties.numberOfLines = 0
-        let part = downloadText("Part {n}", ("n", index.item + 1))
+        let part = panelCountedText("Part {n}", ("n", index.item + 1))
         let year = panelString(card.year)
         let left = card.minutes_left.isFinite && card.minutes_left > 0 && card.card.watched == 0 && card.card.progress > 0.01
-            ? downloadText("{m} min left", ("m", max(1, Int(min(99_999, card.minutes_left).rounded())))) : ""
+            ? panelCountedText("{m} min left", ("m", max(1, Int(min(99_999, card.minutes_left).rounded())))) : ""
         let stats = [part, year, left, card.from != 0 ? panelString(card.source_label) : ""].filter { !$0.isEmpty }
         content.secondaryText = stats.joined(separator: " · ")
         content.secondaryTextProperties.numberOfLines = 0
