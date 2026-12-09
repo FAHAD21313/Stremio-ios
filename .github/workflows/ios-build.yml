@@ -111,10 +111,10 @@ jobs:
           bash tools/ios/build.sh
           bash tools/ios/ipa.sh
           xcrun nm build/ios/StremioOrigin.dbg > "$RUNNER_TEMP/ios-symbols.txt"
-          for feature in library search settings sidebar card_menu downloads login splash home; do
+          for feature in library search settings sidebar card_menu downloads login splash home streams; do
             grep -Eq "[[:space:]]_sb_native_${feature}_create$" "$RUNNER_TEMP/ios-symbols.txt"
           done
-          if grep -Eq '[[:space:]]_((lib|q|so|m|dl|dli|g|splash|home|feat|rq)_draw|q_draw_tab|m_pop|ph_foryou_row|ph_live_row|ph_rate_open)$' "$RUNNER_TEMP/ios-symbols.txt"; then
+          if grep -Eq '[[:space:]]_((lib|q|so|m|dl|dli|g|splash|home|feat|rq|st)_draw|q_draw_tab|m_pop|ph_foryou_row|ph_live_row|ph_rate_open)$' "$RUNNER_TEMP/ios-symbols.txt"; then
             echo "A legacy renderer for a migrated feature is still linked into the iOS app"
             exit 1
           fi

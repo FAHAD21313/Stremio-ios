@@ -123,7 +123,7 @@ struct RateTitlesView: View {
             })
     }
 
-    private func action(_ title: String, _ symbol: String, _ command: Int32, _ color: Color) -> some View {
+    private func action(_ title: String, _ symbol: String, _ command: Int, _ color: Color) -> some View {
         Button { pick(command) } label: {
             Image(systemName: symbol)
                 .font(.title3.weight(.semibold))
@@ -134,8 +134,8 @@ struct RateTitlesView: View {
         .accessibilityLabel(panelText(title))
     }
 
-    private func pick(_ command: Int32) {
-        sb_rate_pick(command)
+    private func pick(_ command: Int) {
+        sb_rate_pick(Int32(command))
         refresh()
     }
 

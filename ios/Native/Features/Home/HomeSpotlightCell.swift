@@ -22,7 +22,7 @@ final class HomeSpotlightCell: UICollectionViewCell, UICollectionViewDataSource,
     private var lastSize = CGSize.zero
     private var nextAdvance: CFTimeInterval = 0
     private var needsPosition = false
-    private(set) var selected = 0
+    private var currentPageIndex = 0
     var select: ((Int) -> Void)?
     var open: ((Int) -> Void)?
 
@@ -68,7 +68,7 @@ final class HomeSpotlightCell: UICollectionViewCell, UICollectionViewDataSource,
         if needsPosition, !items.isEmpty, pager.bounds.width > 0 {
             needsPosition = false
             pager.layoutIfNeeded()
-            move(to: selected, animated: false)
+            move(to: currentPageIndex, animated: false)
         }
     }
 
@@ -78,7 +78,7 @@ final class HomeSpotlightCell: UICollectionViewCell, UICollectionViewDataSource,
         let countChanged = models.count != items.count
         items = models
         dots.numberOfPages = models.count
-        self.selected = max(0, min(selected, models.count - 1))
+        currentPageIndex = max(0, min(selected, models.count - 1))
         if countChanged || pager.indexPathsForVisibleItems.isEmpty {
             pager.reloadData()
             needsPosition = true
@@ -88,21 +88,21 @@ final class HomeSpotlightCell: UICollectionViewCell, UICollectionViewDataSource,
                 (pager.cellForItem(at: path) as? SpotlightCover)?.show(models[path.item], artwork: artwork)
             }
         }
-        dots.currentPage = self.selected
+        dots.currentPage = currentPageIndex
         nextAdvance = CACurrentMediaTime() + 5
     }
 
     func advanceIfReady(_ now: CFTimeInterval) {
         guard items.count > 1, now >= nextAdvance, !pager.isDragging, !pager.isDecelerating,
               !UIAccessibility.isReduceMotionEnabled, !UIAccessibility.isVoiceOverRunning else { return }
-        move(to: (selected + 1) % items.count, animated: selected + 1 < items.count)
+        move(to: (currentPageIndex + 1) % items.count, animated: currentPageIndex + 1 < items.count)
     }
 
     func suspend() { nextAdvance = CACurrentMediaTime() + 5 }
 
     private func move(to index: Int, animated: Bool) {
         guard items.indices.contains(index), pager.numberOfItems(inSection: 0) > index else { return }
-        selected = index
+        currentPageIndex = index
         dots.currentPage = index
         nextAdvance = CACurrentMediaTime() + 5
         pager.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally,
@@ -113,7 +113,7 @@ final class HomeSpotlightCell: UICollectionViewCell, UICollectionViewDataSource,
     private func settle() {
         let center = CGPoint(x: pager.bounds.midX, y: pager.bounds.midY)
         guard let index = pager.indexPathForItem(at: center)?.item else { return }
-        selected = index
+        currentPageIndex = index
         dots.currentPage = index
         nextAdvance = CACurrentMediaTime() + 5
         select?(index)

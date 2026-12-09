@@ -76,7 +76,7 @@ int   ph_pointer(float *x, float *y);                 /* the pointer is what is 
 int   ph_editing(void);                               /* a field is being typed in */
 
 /* ---- sheets (one at a time, over the page, Back closes) ---- */
-typedef struct { void (*draw)(float a); int (*key)(int k); void (*gone)(void); float wide; } PhSheet; /* wide: sideways, as wide as that (else a phone's width) */
+typedef struct { void (*draw)(float a); int (*key)(int k); void (*gone)(void); float wide; int native_kind; } PhSheet; /* wide: sideways, as wide as that (else a phone's width) */
 void  ph_sheet_open(const PhSheet *s);
 void  ph_sheet_close(void);
 void  ph_sheet_anchor(float x, float y, float w, float h); /* a tablet: the next sheet opened is a popover by this (what opened it), not a card in the middle */

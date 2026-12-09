@@ -76,7 +76,7 @@ static SBHomeSection home_section(int slot, const Item **items) {
   return result;
 }
 
-int sb_home_active(void) { return SCR == SCR_HOME && (!app_overlay || sb_card_menu_active()); }
+int sb_home_active(void) { return SCR == SCR_HOME && (!app_overlay || sb_card_menu_active() || sb_native_sheet_over_page()); }
 
 SBHomeState sb_home_state(void) {
   Board *board = me();

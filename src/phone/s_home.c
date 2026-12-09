@@ -25,6 +25,7 @@ float ph_live_row(float y, Scroll *s, int rowIdx, HitFn focus, int focusedIdx); 
 #include "core/store.h"
 #ifdef SB_IOS
 #include "phone/ios/native_home.h"
+#include "phone/ios/native_sheets.h"
 static unsigned home_revision = 1, spotlight_revision, library_rows_revision;
 #endif
 #define MAXR 128 /* every catalog its row, as the TV's board (40 left the rest of an account with many addons out) */

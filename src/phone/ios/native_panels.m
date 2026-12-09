@@ -27,6 +27,9 @@ extern void *sb_native_home_create(void);
 extern void sb_native_home_update(void *controller);
 extern void sb_native_home_pause(void *controller);
 extern int sb_native_home_scroll_top(void *controller);
+extern void *sb_native_streams_create(void);
+extern void sb_native_streams_update(void *controller, int opened);
+extern void sb_native_streams_pause(void *controller);
 extern void *sb_native_card_menu_create(void);
 extern void sb_native_card_menu_update(void *controller, int opened);
 extern void sb_native_card_menu_pause(void *controller);
@@ -40,6 +43,7 @@ static UIViewController *downloads;
 static UIViewController *login;
 static UIViewController *splash;
 static UIViewController *home;
+static UIViewController *streams;
 static UIViewController *card_menu;
 
 static void mount(UIViewController *controller, UIViewController *host) {
@@ -62,6 +66,7 @@ int ios_search_visible(void) { return search.parentViewController != nil; }
 int ios_downloads_visible(void) { return downloads.parentViewController != nil; }
 int ios_login_visible(void) { return login.parentViewController != nil; }
 int ios_home_visible(void) { return home.parentViewController != nil; }
+int ios_native_sheet_visible(void) { return streams.parentViewController != nil; }
 int ios_home_scroll_top(void) { return ios_home_visible() && sb_native_home_scroll_top((__bridge void *)home); }
 int ios_login_resign(void) { return ios_login_visible() && sb_native_login_resign((__bridge void *)login); }
 int ios_downloads_back(void) { return ios_downloads_visible() && sb_native_downloads_back((__bridge void *)downloads); }
@@ -69,7 +74,7 @@ void ios_downloads_scroll_top(void) { if (ios_downloads_visible()) sb_native_dow
 
 int ios_panels_owns_frame(void) {
   if (saver_on() || player_open() || player_shown()) return 0;
-  return (ios_settings_visible() && sb_settings_page() >= 0 && !app_overlay) ||
+  return (ios_settings_visible() && sb_settings_page() >= 0 && (!app_overlay || sb_native_sheet_over_page())) ||
          (splash.parentViewController && splash_up()) ||
          (ios_login_visible() && sb_login_native_active()) ||
          (ios_home_visible() && sb_home_active()) ||
@@ -86,6 +91,11 @@ void ios_panels_update(int foreground) {
     if (foreground) sb_search_reconcile();
     int page = sb_settings_page();
     int ready = host && app_splash_done && !splash_up() && !player_open() && !player_shown() && !saver_on();
+    int should_show_streams = host && app_splash_done && !splash_up() && !saver_on() && sb_native_sheet_kind() == SB_SHEET_STREAMS;
+    if (streams.parentViewController && (!should_show_streams || streams.parentViewController != host)) {
+      sb_native_streams_pause((__bridge void *)streams);
+      unmount(streams);
+    }
     int should_show_splash = host && splash_up();
     if (!should_show_splash || splash.parentViewController != host) unmount(splash);
     if (should_show_splash) {
@@ -101,7 +111,7 @@ void ios_panels_update(int foreground) {
       unmount(login);
       if (left_page) login = nil;
     }
-    if (ios_settings_visible() && (!ready || page < 0 || app_overlay || settings.parentViewController != host)) {
+    if (ios_settings_visible() && (!ready || page < 0 || (app_overlay && !sb_native_sheet_over_page()) || settings.parentViewController != host)) {
       sb_native_settings_pause((__bridge void *)settings);
       unmount(settings);
     }
@@ -127,46 +137,53 @@ void ios_panels_update(int foreground) {
     }
     if (!ready || !sb_sidebar_requested() || host.presentedViewController ||
         sidebar.parentViewController != host) unmount(sidebar);
-    if (!ready) return;
-
-    if (should_show_login) {
-      if (!login) login = (__bridge_transfer UIViewController *)sb_native_login_create();
-      if (!login.parentViewController) mount(login, host);
-      sb_native_login_update((__bridge void *)login);
+    if (ready) {
+      if (should_show_login) {
+        if (!login) login = (__bridge_transfer UIViewController *)sb_native_login_create();
+        if (!login.parentViewController) mount(login, host);
+        sb_native_login_update((__bridge void *)login);
+      }
+      if (page >= 0 && (!app_overlay || sb_native_sheet_over_page()) && !should_show_search) {
+        if (!settings) settings = (__bridge_transfer UIViewController *)sb_native_settings_create();
+        if (!settings.parentViewController) mount(settings, host);
+        sb_native_settings_update((__bridge void *)settings, page);
+      }
+      if (should_show_search) {
+        if (!search) search = (__bridge_transfer UIViewController *)sb_native_search_create();
+        if (!search.parentViewController) mount(search, host);
+        sb_native_search_update((__bridge void *)search);
+      }
+      if (should_show_home) {
+        if (!home) home = (__bridge_transfer UIViewController *)sb_native_home_create();
+        if (!home.parentViewController) mount(home, host);
+        sb_native_home_update((__bridge void *)home);
+      }
+      if (should_show_downloads) {
+        if (!downloads) downloads = (__bridge_transfer UIViewController *)sb_native_downloads_create();
+        if (!downloads.parentViewController) mount(downloads, host);
+        sb_native_downloads_update((__bridge void *)downloads);
+      }
+      if (sb_sidebar_requested() && !host.presentedViewController) {
+        if (!sidebar) sidebar = (__bridge_transfer UIViewController *)sb_native_sidebar_create();
+        int opened = !sidebar.parentViewController;
+        if (opened) mount(sidebar, host);
+        else if (host.view.subviews.lastObject != sidebar.view) [host.view bringSubviewToFront:sidebar.view];
+        sb_native_sidebar_update((__bridge void *)sidebar, opened);
+      }
+      if (should_show_menu) {
+        if (!card_menu) card_menu = (__bridge_transfer UIViewController *)sb_native_card_menu_create();
+        int opened = !card_menu.parentViewController;
+        if (opened) mount(card_menu, host);
+        else if (host.view.subviews.lastObject != card_menu.view) [host.view bringSubviewToFront:card_menu.view];
+        sb_native_card_menu_update((__bridge void *)card_menu, opened);
+      }
     }
-    if (page >= 0 && !app_overlay && !should_show_search) {
-      if (!settings) settings = (__bridge_transfer UIViewController *)sb_native_settings_create();
-      if (!settings.parentViewController) mount(settings, host);
-      sb_native_settings_update((__bridge void *)settings, page);
-    }
-    if (should_show_search) {
-      if (!search) search = (__bridge_transfer UIViewController *)sb_native_search_create();
-      if (!search.parentViewController) mount(search, host);
-      sb_native_search_update((__bridge void *)search);
-    }
-    if (should_show_home) {
-      if (!home) home = (__bridge_transfer UIViewController *)sb_native_home_create();
-      if (!home.parentViewController) mount(home, host);
-      sb_native_home_update((__bridge void *)home);
-    }
-    if (should_show_downloads) {
-      if (!downloads) downloads = (__bridge_transfer UIViewController *)sb_native_downloads_create();
-      if (!downloads.parentViewController) mount(downloads, host);
-      sb_native_downloads_update((__bridge void *)downloads);
-    }
-    if (sb_sidebar_requested() && !host.presentedViewController) {
-      if (!sidebar) sidebar = (__bridge_transfer UIViewController *)sb_native_sidebar_create();
-      int opened = !sidebar.parentViewController;
-      if (opened) mount(sidebar, host);
-      else if (host.view.subviews.lastObject != sidebar.view) [host.view bringSubviewToFront:sidebar.view];
-      sb_native_sidebar_update((__bridge void *)sidebar, opened);
-    }
-    if (should_show_menu) {
-      if (!card_menu) card_menu = (__bridge_transfer UIViewController *)sb_native_card_menu_create();
-      int opened = !card_menu.parentViewController;
-      if (opened) mount(card_menu, host);
-      else if (host.view.subviews.lastObject != card_menu.view) [host.view bringSubviewToFront:card_menu.view];
-      sb_native_card_menu_update((__bridge void *)card_menu, opened);
+    if (should_show_streams) {
+      if (!streams) streams = (__bridge_transfer UIViewController *)sb_native_streams_create();
+      int opened = !streams.parentViewController;
+      if (opened) mount(streams, host);
+      else if (host.view.subviews.lastObject != streams.view) [host.view bringSubviewToFront:streams.view];
+      sb_native_streams_update((__bridge void *)streams, opened);
     }
   }
 }

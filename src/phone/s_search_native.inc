@@ -22,7 +22,9 @@ int ph_search_on(void) { return sOpen && app_overlay == &searchLayer; }
 int ph_search_shown(void) { return ph_search_on(); }
 void ph_search_close(void) { search_menu_return = 0; search_layer_close(); }
 int sb_search_active(void) {
-  return ph_search_on() || sb_card_menu_over_search() || (SCR == SCR_SEARCH && (!app_overlay || sb_card_menu_active()));
+  return ph_search_on() || sb_card_menu_over_search() ||
+         (sb_native_sheet_over_page() && (SCR == SCR_SEARCH || (search_menu_return && SCR == search_menu_origin))) ||
+         (SCR == SCR_SEARCH && (!app_overlay || sb_card_menu_active()));
 }
 void sb_search_resume_after_action(void) {
   search_menu_return = 1;

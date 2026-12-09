@@ -22,33 +22,53 @@
 #include "screens/detail.h"
 #include "core/live.h"
 #include "core/notify.h"
+#ifdef SB_IOS
+#include "phone/ios/native_bridge.h"
+#endif
 
 /* ---- streams ---- */
 #define MAXS 400
-static struct { Item it; char vid[SB_VID], ep[300]; Stream *s; int n; char grp[MAXS][96]; unsigned tok; int pending, count, done; Scroll v; char addons[12][96]; int na, only; int best; } S;
-static void part(StreamGroup *g, int gi, void *ud) { (void)gi; (void)ud; for (int i = 0; i < g->n && S.n < MAXS; i++) { S.s[S.n] = g->items[i]; snprintf(S.grp[S.n], 96, "%s", g->name); S.n++; } free(g->items); }
-static void done(int total, void *ud) { (void)total; (void)ud; S.done = 1; S.tok = 0; }
-static void ans(int pending, int count, void *ud) { (void)ud; S.pending = pending; S.count = count; }
+static struct { Item it; char vid[SB_VID], ep[300]; Stream *s; int n; unsigned tok, session, revision; int pending, count, done; Scroll v; char addons[12][96]; int na, only; int best; } S;
+static void part(StreamGroup *g, int gi, void *ud) {
+  (void)gi;
+  if ((unsigned)(uintptr_t)ud == S.session) {
+    for (int i = 0; i < g->n && S.n < MAXS; ++i) S.s[S.n++] = g->items[i];
+    ++S.revision;
+  }
+  free(g->items);
+}
+static void done(int total, void *ud) { (void)total; if ((unsigned)(uintptr_t)ud == S.session) { S.done = 1; S.tok = 0; } }
+static void ans(int pending, int count, void *ud) { if ((unsigned)(uintptr_t)ud == S.session) { S.pending = pending; S.count = count; } }
+#ifndef SB_IOS
 static double rowAt[MAXS]; static int stFresh; /* rowAt: when each stream's card first came (0 not yet, -1 shown with its list: no motion of its own); stFresh: a new list (the tabs' widths set, not glided) */
-static int dlMode; /* the sheet opened to download: a pick downloads instead of playing */
 static int stPop = -1, stHoldSkip, stPopArmed; /* stPopArmed: the finger that opened the menu has lifted (only then its rows answer) */ static double stHoldAt; /* stHoldSkip: the finger that opened the list (a held Play) is still down */ /* a held card's menu (its stream), when the hold opened it */
-static void play_act(int i, int b) { (void)b; if (i < 0 || i >= S.n || stPop >= 0 || app_now() - stHoldAt < 0.6 || ph_hold_finger()) return; /* (the end of a hold is no tap) */ if (dlMode) { Stream st2 = S.s[i]; ph_sheet_close(); ph_dl_add(&S.it, S.vid, S.ep, &st2); return; } Stream st = S.s[i]; sb_remember_stream(S.it.id, S.vid, &st); ph_sheet_close(); app_play(&st, S.it.type, S.it.id, S.vid, 0); }
+#endif
+static int dlMode; /* the sheet opened to download: a pick downloads instead of playing */
+static void stream_download(int i) { Stream stream = S.s[i]; ph_sheet_close(); ph_dl_add(&S.it, S.vid, S.ep, &stream); }
+static void stream_play(int i) { if (dlMode) { stream_download(i); return; } Stream stream = S.s[i]; sb_remember_stream(S.it.id, S.vid, &stream); ph_sheet_close(); app_play(&stream, S.it.type, S.it.id, S.vid, 0); }
+#ifndef SB_IOS
+static void play_act(int i, int b) { (void)b; if (i < 0 || i >= S.n || stPop >= 0 || app_now() - stHoldAt < 0.6 || ph_hold_finger()) return; stream_play(i); }
+#endif
 static void ext_open(int i) { Stream *st = &S.s[i]; char t[400]; snprintf(t, sizeof t, "%s%s%s", S.it.name, S.ep[0] ? "  " : "", S.ep); sb_remember_stream(S.it.id, S.vid, st);
   if (st->p2p || ph_ext_player_on()) { ph_play_external(st, t); return; } /* (a torrent: through the engine's own address) */
   if (!pplat_open_external(st->url, t)) toast(ph_td("No video player app on this phone.", "No video player app on this iPad."), 2600, NULL); }
-static void ext_act(int i, int b) { (void)b; if (i < 0 || i >= S.n || stPop >= 0 || app_now() - stHoldAt < 0.6 || ph_hold_finger()) return; ext_open(i); }
 /* its link, to use anywhere: the address as it is; a torrent as a magnet link (its hash, its trackers) */
-static void copy_link(const Stream *st) { char m[3000];
-  if (st->p2p) { const char *p = st->url + 6; int n = 0; while (n < 40 && isxdigit((unsigned char)p[n])) n++; int o = snprintf(m, sizeof m, "magnet:?xt=urn:btih:%.*s", n, p);
-    const char *q = strchr(st->url, '?'); for (; q && (q = strstr(q, "tr=")) && o < (int)sizeof m - 8; ) { const char *e = strchr(q, '&'); int l = e ? (int)(e - q) : (int)strlen(q); o += snprintf(m + o, sizeof m - o, "&%.*s", l, q); q += l; } }
-  else snprintf(m, sizeof m, "%s", st->url);
-  SDL_SetClipboardText(m); pplat_haptic_k(HK_TICK, 0.6f); toast(T("Link copied"), 1600, NULL); }
-static void pop_act(int k, int b) { (void)b; if (!stPopArmed || ph_hold_finger()) return; int i = stPop; stPop = -1; if (i < 0 || i >= S.n) return; Stream st = S.s[i];
-  if (k == 0) { stHoldAt = 0; play_act(i, 0); } else if (k == 1) ext_open(i); else if (k == 2) copy_link(&st); else if (k == 3) { ph_sheet_close(); ph_dl_add(&S.it, S.vid, S.ep, &st); } }
+static void stream_link(const Stream *st, char *m, size_t capacity) {
+  if (st->p2p) { const char *p = st->url + 6; int n = 0; while (n < 40 && isxdigit((unsigned char)p[n])) n++; int o = snprintf(m, capacity, "magnet:?xt=urn:btih:%.*s", n, p);
+    const char *q = strchr(st->url, '?'); for (; q && (q = strstr(q, "tr=")) && o >= 0 && (size_t)o + 8 < capacity; ) { const char *e = strchr(q, '&'); int l = e ? (int)(e - q) : (int)strlen(q); o += snprintf(m + o, capacity - (size_t)o, "&%.*s", l, q); q += l; } }
+  else snprintf(m, capacity, "%s", st->url);
+}
+static void stream_link_copied(void) { pplat_haptic_k(HK_TICK, 0.6f); toast(T("Link copied"), 1600, NULL); }
+static int stPicked; /* an addon selected explicitly stays selected */
+#ifndef SB_IOS
+static void copy_link(const Stream *st) { char link[3000]; stream_link(st, link, sizeof link); SDL_SetClipboardText(link); stream_link_copied(); }
+static void ext_act(int i, int b) { (void)b; if (i < 0 || i >= S.n || stPop >= 0 || app_now() - stHoldAt < 0.6 || ph_hold_finger()) return; ext_open(i); }
+static void pop_act(int k, int b) { (void)b; if (!stPopArmed || ph_hold_finger()) return; int i = stPop; stPop = -1; if (i < 0 || i >= S.n) return;
+  if (k == 0) { stHoldAt = 0; play_act(i, 0); } else if (k == 1) ext_open(i); else if (k == 2) copy_link(&S.s[i]); else if (k == 3) stream_download(i); }
 static void pop_close(int a, int b) { (void)a; (void)b; if (stPopArmed && !ph_hold_finger()) stPop = -1; }
-static int stPicked; /* a tab tapped: it stays */
 static void st_cast_act(int a, int b) { (void)a; (void)b; cast_open(); }
 static void only_act(int i, int b) { (void)b; stPicked = 1; if (i == S.only) return; S.only = i; S.v.pos = 0; S.v.vel = 0; }
+#endif
 /* a stream's lines as its addon wrote them (people shape them in the addon's settings) */
 /* the streams: the title's logo in the middle, a tab per addon under it (the lit pill gliding), and the chosen
    addon's streams, each a card with its name and its lines as the addon wrote them */
@@ -62,21 +82,25 @@ static void st_info(const Stream *st, StInfo *o) { memset(o, 0, sizeof *o);
   { const char *t = st->name; char ln[160]; int k = 0; for (;; t++) { if (*t == '\n' || !*t) { ln[k] = 0; while (k && ln[k - 1] == ' ') ln[--k] = 0; if (k && strcmp(ln, st->addon)) { size_t L = strlen(o->name); snprintf(o->name + L, sizeof o->name - L, "%s%s", L ? " " : "", ln); } k = 0; if (!*t) break; } else if (k < 158) ln[k++] = *t; }
     if (!o->name[0]) snprintf(o->name, sizeof o->name, "%s", st->addon); }
   const char *src = st->title[0] ? st->title : st->filename; char seeds[24] = "", size[32] = "", from[48] = "", flags[48] = ""; char *cur = NULL; int cap = 0, cl = 0; size_t tl = 0;
-  for (const unsigned char *p = (const unsigned char *)src; *p;) { int n = u8len(*p);
+  const unsigned char *end = (const unsigned char *)src + strlen(src);
+  for (const unsigned char *p = (const unsigned char *)src; p < end;) { int n = u8len(*p);
+    if (end - p < n) break;
     if (n == 4 && p[0] == 0xf0 && p[1] == 0x9f && p[2] == 0x91 && p[3] == 0xa4) { cur = seeds; cap = sizeof seeds; cl = 0; p += 4; continue; }      /* 👤 */
     if (n == 4 && p[0] == 0xf0 && p[1] == 0x9f && p[2] == 0x92 && p[3] == 0xbe) { cur = size; cap = sizeof size; cl = 0; p += 4; continue; }       /* 💾 */
     if (n == 3 && p[0] == 0xe2 && p[1] == 0x9a && p[2] == 0x99) { cur = from; cap = sizeof from; cl = 0; p += 3; continue; }                      /* ⚙ */
-    if (n == 4 && p[0] == 0xf0 && p[1] == 0x9f && p[2] == 0x87 && p[3] >= 0xa6 && p[3] <= 0xbf && p[4] == 0xf0 && p[6] == 0x87) { size_t L = strlen(flags); if (L + 4 < sizeof flags) snprintf(flags + L, sizeof flags - L, "%s%c%c", L ? " " : "", 'A' + p[3] - 0xa6, 'A' + p[7] - 0xa6); p += 8; cur = NULL; continue; } /* a flag: its two letters */
+    if (end - p >= 8 && n == 4 && p[0] == 0xf0 && p[1] == 0x9f && p[2] == 0x87 && p[3] >= 0xa6 && p[3] <= 0xbf &&
+        p[4] == 0xf0 && p[5] == 0x9f && p[6] == 0x87 && p[7] >= 0xa6 && p[7] <= 0xbf) { size_t L = strlen(flags); if (L + 4 < sizeof flags) snprintf(flags + L, sizeof flags - L, "%s%c%c", L ? " " : "", 'A' + p[3] - 0xa6, 'A' + p[7] - 0xa6); p += 8; cur = NULL; continue; } /* a flag: its two letters */
     if (n == 4 || (n == 3 && p[0] == 0xef && p[1] == 0xb8)) { p += n; continue; } /* other emoji, variation selectors: left out */
-    if (*p == '\n') { cur = NULL; if (tl && o->title[tl - 1] != ' ') { o->title[tl++] = ' '; o->title[tl] = 0; } p++; continue; }
+    if (*p == '\n') { cur = NULL; if (tl && tl + 1 < sizeof o->title && o->title[tl - 1] != ' ') { o->title[tl++] = ' '; o->title[tl] = 0; } p++; continue; }
     if (cur) { if (cl + n < cap - 1 && !(cl == 0 && *p == ' ')) { memcpy(cur + cl, p, n); cl += n; cur[cl] = 0; } p += n; continue; }
     if (tl + n < sizeof o->title - 1) { memcpy(o->title + tl, p, n); tl += n; o->title[tl] = 0; } p += n; }
   for (char *f[3] = { seeds, size, from }, **q = f; q < f + 3; q++) { size_t L = strlen(*q); while (L && (*q)[L - 1] == ' ') (*q)[--L] = 0; }
   while (tl && o->title[tl - 1] == ' ') o->title[--tl] = 0;
   size_t L = 0; if (seeds[0]) L += snprintf(o->stats + L, sizeof o->stats - L, "%s", T1("{n} seeds", "n", seeds));
-  if (size[0]) L += snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", size);
-  if (from[0]) L += snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", from);
+  if (size[0] && L < sizeof o->stats) L += snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", size);
+  if (from[0] && L < sizeof o->stats) L += snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", from);
   if (flags[0] && L < sizeof o->stats) snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", flags); }
+#ifndef SB_IOS
 static void st_draw(float a) { ph_fly_ready(&S.it);
   float h = SB_H - INS_T - 60, y = sheet_panel(h, a), cw = SB_W - 2 * PAD;
   /* the title: its logo, else its name */
@@ -163,8 +187,14 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
         hit_act(mx + 12, iy, mw - 24, ih - 8, pop_act, q, 0); }
       gfx_scale_pop(); gfx_opacity_pop(); } }
 }
-static void st_gone(void) { if (S.tok) sb_streams_cancel(S.tok); S.tok = 0; }
+#endif
+static void st_gone(void) { if (S.tok) sb_streams_cancel(S.tok); S.tok = 0; ++S.session; }
+#ifdef SB_IOS
+static const PhSheet stSheet = { .gone = st_gone, .native_kind = SB_SHEET_STREAMS };
+#include "s_streams_native.inc"
+#else
 static const PhSheet stSheet = { st_draw, NULL, st_gone };
+#endif
 static int stPick; /* the list asked for itself (held Play, Streams, a download): never skipped for a download already here */
 void ph_streams_pick(const Item *it, const char *vid, const char *ep) { stPick = 1; ph_streams_show(it, vid, ep); }
 void ph_streams_download(const Item *it, const char *vid, const char *ep) { stPick = 1; ph_streams_show(it, vid, ep); dlMode = 1; }
@@ -172,14 +202,17 @@ void ph_streams_show(const Item *it, const char *vid, const char *epLabel) { int
   if (!pick && sb_local_stream) { Stream ls; if (sb_local_stream(it->id, vid, &ls)) { app_play(&ls, it->type, it->id, vid, 0); return; } } /* a download of it (done, or coming in order): plays at once */
   dlMode = 0;
   if (S.tok) sb_streams_cancel(S.tok); if (!S.s) S.s = malloc(MAXS * sizeof(Stream));
-  S.it = *it; snprintf(S.vid, sizeof S.vid, "%s", vid); snprintf(S.ep, sizeof S.ep, "%s", epLabel ? epLabel : ""); S.n = 0; S.done = 0; S.pending = S.count = 0; memset(&S.v, 0, sizeof S.v); S.only = -1; S.best = -1; stPicked = 0; stHoldSkip = 1; stPop = -1; memset(rowAt, 0, sizeof rowAt); stFresh = 1;
+  if (!S.s) return;
+  S.it = *it; snprintf(S.vid, sizeof S.vid, "%s", vid); snprintf(S.ep, sizeof S.ep, "%s", epLabel ? epLabel : ""); S.n = 0; S.done = 0; S.pending = S.count = 0; memset(&S.v, 0, sizeof S.v); S.only = -1; S.best = -1; stPicked = 0;
+#ifndef SB_IOS
+  stHoldSkip = 1; stPop = -1; memset(rowAt, 0, sizeof rowAt); stFresh = 1;
+#endif
+  ++S.session;
+  ++S.revision;
   S.na = sb_stream_addons(it->type, vid, S.addons, 12);
-  ph_sheet_open(&stSheet); S.tok = sb_streams_ex(it->type, vid, part, done, ans, NULL);
+  ph_sheet_open(&stSheet); S.tok = sb_streams_ex(it->type, vid, part, done, ans, (void *)(uintptr_t)S.session);
 }
 
-#ifdef SB_IOS
-#include "phone/ios/native_bridge.h"
-#endif
 /* ---- the held card's menu ---- */
 #include "screens/player.h"
 /* Play from a card: where it was left (its stream again), else the best fit at once when that is on, else the streams

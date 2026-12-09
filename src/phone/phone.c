@@ -271,14 +271,23 @@ void phone_pane_push(float x, float w) { if (colOn) return; colX = x; colR = SB_
 void phone_pane_pop(void) { if (colPane) col_end(); }
 int phone_in_pane(void) { return colOn && colPane; }
 static struct { float r[4], lw, lh; int on, below; unsigned at; } ancNext, anc; /* (lw, lh: the layout it was taken in: turned or resized, a popover becomes a card in the middle) */ /* a tablet: the next sheet as a popover by what opened it (screen units), and the one up */
-static void host_draw(void) { const PhSheet *s = sheet ? sheet : closing; sheetShown = s && sheetA.v > 0.001f; if (!sheetShown) return; float cw = SB_W > 900 ? 760 : SB_W; if (s->wide > 0 && SB_W > SB_H && SB_W > 900) cw = fminf(SB_W - 40, s->wide); if (s->wide < 0 && SB_W > 900) cw = fminf(SB_W - 40, -s->wide); /* (wide < 0: a small sheet, no wider than that on a wide screen) */ if (anc.on && (anc.lw != SB_W || anc.lh != SB_H)) anc.on = 0; int pop = anc.on && ph_tablet(); float px = (SB_W - cw) / 2, e = 1 - powf(1 - sheetA.v, 3);
+static void host_draw(void) { const PhSheet *s = sheet ? sheet : closing; sheetShown = s && sheetA.v > 0.001f; if (!sheetShown || !s->draw) return; float cw = SB_W > 900 ? 760 : SB_W; if (s->wide > 0 && SB_W > SB_H && SB_W > 900) cw = fminf(SB_W - 40, s->wide); if (s->wide < 0 && SB_W > 900) cw = fminf(SB_W - 40, -s->wide); /* (wide < 0: a small sheet, no wider than that on a wide screen) */ if (anc.on && (anc.lw != SB_W || anc.lh != SB_H)) anc.on = 0; int pop = anc.on && ph_tablet(); float px = (SB_W - cw) / 2, e = 1 - powf(1 - sheetA.v, 3);
   if (pop) { const float *r = anc.r; cw = fminf(cw, 640); anc.below = r[1] + r[3] < SB_H * 0.25f; /* (a top button: under it, in line with it) */
     if (anc.below) px = r[0] + r[2] / 2 - cw / 2; else if (r[0] + r[2] + 8 + cw <= SB_W - 8) px = r[0] + r[2] + 8; else if (r[0] - 8 - cw >= 8) px = r[0] - 8 - cw; else px = (SB_W - cw) / 2; px = clampf(px, 8, SB_W - cw - 8);
     (void)e; gfx_opacity_push(clampf(sheetA.v * 1.6f, 0, 1)); } /* (it fades in where it is, settling a little) */
   colX = px; colR = SB_W - px - cw; colPane = 0; col_begin(); sheetDrawing = 1; s->draw(sheetA.v); sheetDrawing = 0; col_end(); if (pop) gfx_opacity_pop(); }
 static int host_origin(float *x, float *y) { *x = SB_W / 2; *y = SB_H; return 1; }
 static Screen sheetHost = { NULL, NULL, host_key, host_tick, host_draw, NULL, NULL, NULL, host_origin, NULL };
+#ifdef SB_IOS
+int sb_native_sheet_kind(void) { return app_overlay == &sheetHost && sheet ? sheet->native_kind : 0; }
+int sb_native_sheet_over_page(void) {
+  const PhSheet *current = sheet ? sheet : closing;
+  return app_overlay == &sheetHost && current && current->native_kind;
+}
+void sb_native_sheet_close(void) { if (sb_native_sheet_kind()) ph_sheet_close(); }
+#endif
 void ph_sheet_open(const PhSheet *s) { if (F.down) ph_press_cancel(); if (app_overlay && app_overlay != &sheetHost) return;
+  if (sheet && sheet != s && sheet->native_kind && sheet->gone) sheet->gone();
   if (!sheet && closing && closing != s && sheetA.v > 0.001f) { queued = s; return; } /* another sheet still going: this one rises after it */ queued = NULL; closing = NULL; sheet = s; app_overlay = &sheetHost; anc = ancNext; if (frameNo - ancNext.at > 1) anc.on = 0; ancNext.on = 0; memset(&pull, 0, sizeof pull); pull.free = 1; tween_to(&sheetA, 1, 0.34f, EASE_WEB); phone_keyboard(0); }
 void ph_sheet_close(void) { if (!sheet) { queued = NULL; return; } closing = sheet; sheet = NULL; pull.drag = 0; pull.vel = 0; tween_to(&sheetA, 0, 0.24f, EASE_CSS_EASE); }
 int ph_sheet_on(void) { return sheet != NULL || queued != NULL; }
@@ -1205,7 +1214,7 @@ static int key_down(SDL_Keycode sy, int cmd, int sh, int other, int rep) {
     if (!rep) key_back(); return 1; }
 #ifdef SB_IOS
   if ((ios_library_visible() || ios_settings_visible() || ios_sidebar_visible() || ios_search_visible() ||
-       ios_downloads_visible() || ios_login_visible() || ios_home_visible()) && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
+       ios_downloads_visible() || ios_login_visible() || ios_home_visible() || ios_native_sheet_visible()) && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
                                sy == SDLK_RETURN || sy == SDLK_KP_ENTER || sy == SDLK_SPACE)) return 1;
 #endif
   if (sy == SDLK_TAB) { kf_move(sh ? 5 : 4, 0); return 1; }

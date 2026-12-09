@@ -325,7 +325,7 @@ static double toastAt; /* (when the words came: a mark's sign pops in from then)
 const char *sb_native_notice(void) { return toastOn ? toastMsg : ""; }
 const char *sb_settings_notice(void) { return sb_native_notice(); }
 int app_allows_native_library(void) {
-  return SCR == SCR_LIB && app_splash_done && !splash_up() && (!app_overlay || sb_card_menu_active()) &&
+  return SCR == SCR_LIB && app_splash_done && !splash_up() && (!app_overlay || sb_card_menu_active() || sb_native_sheet_over_page()) &&
          !player_open() && !player_shown() && !saver_on();
 }
 #endif

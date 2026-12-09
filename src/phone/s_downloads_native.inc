@@ -5,7 +5,7 @@ _Static_assert((int)SB_DL_QUEUED == (int)DL_QUEUED && (int)SB_DL_RUNNING == (int
                (int)SB_DL_NOSTREAM == (int)DL_NOSTREAM && (int)SB_DL_INPACK == (int)DL_INPACK,
                "download states must match the engine");
 
-int sb_downloads_active(void) { return SCR == SCR_DISC && !app_overlay; }
+int sb_downloads_active(void) { return SCR == SCR_DISC && (!app_overlay || sb_native_sheet_over_page()); }
 int sb_downloads_running(void) { return ph_dl_active() != 0; }
 int sb_downloads_cast_available(void) { return cast_connected(); }
 int sb_downloads_tip(void) { return !store_bool("dlTipSeen", 0); }

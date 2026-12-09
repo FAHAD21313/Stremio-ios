@@ -23,6 +23,8 @@ fetches use bounded workers.
 Home uses UIKit shelves for the current profile. The C application retains
 catalog ordering, paging, recommendation selection, and live availability.
 The rating deck uses SwiftUI with the existing watched-title and taste state.
+The UIKit stream picker keeps the source request, watched state, playback,
+external-player routing and download actions in the existing C services.
 
 Run `bash tests/iosservices/run.sh` to exercise service dispatch order, HTTP and file
 callbacks, and disk persistence without starting SDL. Run **iOS IPA** manually from
@@ -51,6 +53,9 @@ number>**. CI omits private integration keys.
 - Check Home category jumps, filtering, pagination, row arrangement, and
   restoring the scroll position after opening a title. Exercise spotlight paging,
   recommendation moods, live badges, and rating gestures, undo and completion.
+- Open streams from Home, Search, Library and an episode. Check staggered
+  addon results, switching tabs, picking a stream, watching state, copying its
+  link, handing off to an external player, casting and choosing a download.
 
 ## Settings and iPad sidebar
 
