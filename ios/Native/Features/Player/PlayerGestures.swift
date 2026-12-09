@@ -26,6 +26,7 @@ struct PlayerGestures: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {}
 
+    @MainActor
     final class Coordinator: NSObject {
         let model: PlayerModel
         private enum Gesture { case idle, close, seek, zap, level(Int32) }

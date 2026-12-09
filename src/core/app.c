@@ -1249,7 +1249,9 @@ static void key_dispatch(int k, int repeat) {
 void app_text(const char *utf8) { idle_touch(); if (app_overlay && app_overlay->text) app_overlay->text(utf8); else if (screens[SCR] && screens[SCR]->text) screens[SCR]->text(utf8); }
 void app_refresh_boards(void) { extern void board_invalidate(void); extern void board_refresh_quiet(void); board_invalidate(); if (app_is_board(SCR)) board_refresh_quiet(); } /* in place: no row replays its entrance */
 void app_init(void) {
+#ifndef SB_IOS
   vig_tex(0); vig_tex(1); /* both shadings made at start: the first title page would make its own mid-zoom */
+#endif
   topNav.want = -1; NOW = SDL_GetTicks() / 1000.0; lastIn = NOW; lastNav = NOW; bgMode = 0; tween_set(&toastA, 0);
   accent_apply(); accent_tick(0); sync_init(); btr_init();
 #ifndef SB_PHONE
@@ -1295,17 +1297,14 @@ void app_tick(float dt) {
   timer_tick(&xin, dt); timer_tick(&xmvT, dt); timer_tick(&xoutT, dt);
   saver_tick(dt);
   accent_tick(dt); tint_tick(); toast_tick(dt); clock_tick();
+#ifndef SB_IOS
   if (SCR == SCR_LOGIN || splash_signed_in()) login_glow_bake();
-#ifdef SB_IOS
-  int native_cover = ios_panels_owns_frame();
-  if (!native_cover)
+  amb_bake();
 #endif
-    amb_bake();
   topnav_tick(dt); bg_tick(dt);
-#ifdef SB_IOS
-  if (!native_cover)
+#ifndef SB_IOS
+  lg_tick();
 #endif
-    lg_tick();
   sync_tick(); scrobble_tick(); tw_tick(); live_tick(); update_tick(dt); best_tick();
   curKey = 0; /* (a page switch later in the frame is not a key's) */
   { extern void taste_tick(int); taste_tick(player_open()); } /* (Taste: a build when due, its answers taken) */
@@ -1533,14 +1532,7 @@ void app_draw(void) {
   /* the player fades in over the page and, leaving, fades off it onto the page: the page is drawn under it only
      while it does not cover it all (the video plane itself never fades: the art and the controls above it do) */
 #ifdef SB_IOS
-  if (player_shown()) {
-    extern void player_ios_captions_draw(void);
-    sx_layer(1);
-    player_ios_captions_draw();
-    sx_layer(0);
-    sx_flush();
-    return;
-  }
+  if (player_shown()) return; /* UIKit owns the picture, captions and playback controls. */
 #elif defined(SB_PHONE)
   { extern int phone_player_turning(void); if (player_shown() && phone_player_turning()) { extern void player_entrance_hold(void); player_entrance_hold(); page_draw(); toast_draw(); return; } } /* the phone still turning sideways: the page it was opened from, the system's crossfade takes it to the player (never its loader drawn upright first) */
   if (player_shown()) { extern int phone_player_closing(void); extern float phone_player_close_k(void); extern float phone_player_close_geo(float *tx, float *ty, float *sc, float *r);

@@ -61,7 +61,17 @@ static void stream_link(const Stream *st, char *m, size_t capacity) {
 static void stream_link_copied(void) { pplat_haptic_k(HK_TICK, 0.6f); toast(T("Link copied"), 1600, NULL); }
 static int stPicked; /* an addon selected explicitly stays selected */
 #ifndef SB_IOS
-static void copy_link(const Stream *st) { char link[3000]; stream_link(st, link, sizeof link); SDL_SetClipboardText(link); stream_link_copied(); }
+static void copy_link(const Stream *st) {
+  char link[3000];
+  stream_link(st, link, sizeof link);
+#ifdef SB_IOS
+  extern void ios_set_pasteboard_text(const char *);
+  ios_set_pasteboard_text(link);
+#else
+  SDL_SetClipboardText(link);
+#endif
+  stream_link_copied();
+}
 static void ext_act(int i, int b) { (void)b; if (i < 0 || i >= S.n || stPop >= 0 || app_now() - stHoldAt < 0.6 || ph_hold_finger()) return; ext_open(i); }
 static void pop_act(int k, int b) { (void)b; if (!stPopArmed || ph_hold_finger()) return; int i = stPop; stPop = -1; if (i < 0 || i >= S.n) return;
   if (k == 0) { stHoldAt = 0; play_act(i, 0); } else if (k == 1) ext_open(i); else if (k == 2) copy_link(&S.s[i]); else if (k == 3) stream_download(i); }

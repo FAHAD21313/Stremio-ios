@@ -5,7 +5,7 @@
    is away (player_film_away). The film's view moves into this window as it moves to a TV's (video_ios.m): iOS's own
    player shows there with iOS's own controls (AVPlayerViewController on the same AVPlayer: picture in picture,
    AirPlay, its keys); a film libVLC plays gets a small bar of its own (play and pause, the time, a slider to seek,
-   close). The app's subtitles are shown over it as plain lines (the player's own text, player_sub_text).
+   close). The native caption view displays the same cues as the main player.
    Closing this window stops the film, its place kept (as closing the player does); a failure, or another film
    started from the app's window, brings it back or replaces it there. Phones never have it (pplat_film_window_can). */
 #import <UIKit/UIKit.h>
@@ -16,9 +16,10 @@
 #include <math.h>
 #include "core/video.h"
 #include "phone/ios/ios.h"
+#include "phone/ios/native_captions.h"
 
 #define FILM_ACTIVITY @"app.stremioorigin.film"
-extern int player_open(void), player_shown(void), player_film_is_away(void); extern void player_film_away(int on), player_close_away(void), player_toggle_play(void), player_seek_to(double t), player_reapply_window(void), player_sub_text(char *o, size_t cap);
+extern int player_open(void), player_shown(void), player_film_is_away(void); extern void player_film_away(int on), player_close_away(void), player_toggle_play(void), player_seek_to(double t), player_reapply_window(void);
 /* what this window asks of the app, done between two of its frames (ios_film_tick), never inside UIKit's callbacks */
 enum { FC_AWAY = 1, FC_CLOSE = 2, FC_TOGGLE = 4, FC_SEEK = 8, FC_PAUSE = 16 };
 static int fCmd; static double fSeekTo;
@@ -28,20 +29,17 @@ static UIWindowScene *fScene API_AVAILABLE(ios(13.0)); static UIWindow *fWin;
 @class SBFilmVC; static SBFilmVC *fVC;
 
 static NSString *hms(double s) { if (!(s > 0)) s = 0; long t = (long)(s + 0.5); return t >= 3600 ? [NSString stringWithFormat:@"%ld:%02ld:%02ld", t / 3600, t / 60 % 60, t % 60] : [NSString stringWithFormat:@"%ld:%02ld", t / 60, t % 60]; }
-static UILabel *sub_label(void) { UILabel *l = [UILabel new]; l.numberOfLines = 0; l.textAlignment = NSTextAlignmentCenter; l.textColor = UIColor.whiteColor; l.userInteractionEnabled = NO;
-  l.layer.shadowColor = UIColor.blackColor.CGColor; l.layer.shadowOpacity = 0.9; l.layer.shadowRadius = 3; l.layer.shadowOffset = CGSizeMake(0, 1); return l; }
-
 API_AVAILABLE(ios(13.0)) @interface SBFilmVC : UIViewController <AVPlayerViewControllerDelegate, UIGestureRecognizerDelegate>
 @property (nonatomic, strong) UIView *host; /* the film's own view goes in here (video_ios.m) */
 - (void)tick; - (void)letGo;
 @end
 @implementation SBFilmVC {
-  AVPlayerViewController *pvc; UILabel *sub, *pvcSub; UIVisualEffectView *bar, *xBg; UIButton *playB, *closeB; UISlider *slider; UILabel *tNow, *tEnd;
-  double hideAt, uiAt; int dragging, mode, barOn, playWas; char lastSub[800];
+  AVPlayerViewController *pvc; UIView *sub, *pvcSub; UIVisualEffectView *bar, *xBg; UIButton *playB, *closeB; UISlider *slider; UILabel *tNow, *tEnd;
+  double hideAt, uiAt; int dragging, mode, barOn, playWas;
 }
 - (void)loadView { UIView *v = [[UIView alloc] initWithFrame:UIScreen.mainScreen.bounds]; v.backgroundColor = UIColor.blackColor; self.view = v;
   _host = [[UIView alloc] initWithFrame:v.bounds]; _host.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight; _host.backgroundColor = UIColor.blackColor; _host.clipsToBounds = YES; [v addSubview:_host];
-  sub = sub_label(); [v addSubview:sub];
+  sub = ios_captions_create(); sub.frame = v.bounds; [v addSubview:sub];
   /* libVLC's bar: a glass capsule at the foot (play, the time, the slider, the length), the close button at the top left */
   UIBlurEffect *be = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
   bar = [[UIVisualEffectView alloc] initWithEffect:be]; bar.layer.cornerRadius = 28; bar.clipsToBounds = YES; [v addSubview:bar];
@@ -60,9 +58,7 @@ API_AVAILABLE(ios(13.0)) @interface SBFilmVC : UIViewController <AVPlayerViewCon
   CGFloat bw = fmin(W - 32, 720), bh = 56, by = H - s.bottom - 16 - bh; bar.frame = CGRectMake((W - bw) / 2, by, bw, bh);
   playB.frame = CGRectMake(6, 6, 44, 44); tNow.frame = CGRectMake(56, 0, 76, bh); tEnd.frame = CGRectMake(bw - 16 - 76, 0, 76, bh); slider.frame = CGRectMake(56 + 76 + 6, 0, bw - (56 + 76 + 6) - (16 + 76 + 10), bh);
   xBg.frame = CGRectMake(s.left + 16, s.top + 16, 44, 44); closeB.frame = xBg.bounds;
-  [self place_sub:sub in:b above:(mode == 2 && barOn ? by - 8 : H - s.bottom - 24)]; if (pvcSub) [self place_sub:pvcSub in:pvcSub.superview.bounds above:pvcSub.superview.bounds.size.height - 64]; }
-- (void)place_sub:(UILabel *)l in:(CGRect)b above:(CGFloat)foot { CGFloat fs = fmax(17, fmin(40, b.size.height * 0.045)); if (fabs(l.font.pointSize - fs) > 0.5) l.font = [UIFont systemFontOfSize:fs weight:UIFontWeightSemibold];
-  CGFloat w = b.size.width * 0.86; CGSize z = [l sizeThatFits:CGSizeMake(w, b.size.height)]; l.frame = CGRectMake((b.size.width - w) / 2, foot - z.height, w, z.height); }
+  sub.frame = b; if (pvcSub) pvcSub.frame = pvcSub.superview.bounds; }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return !barOn; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAll; }
@@ -85,7 +81,7 @@ API_AVAILABLE(ios(13.0)) @interface SBFilmVC : UIViewController <AVPlayerViewCon
 - (void)make_pvc { pvc = [AVPlayerViewController new]; pvc.showsPlaybackControls = YES; pvc.allowsPictureInPicturePlayback = YES; pvc.delegate = self; pvc.videoGravity = AVLayerVideoGravityResizeAspect;
   if (@available(iOS 14.2, *)) pvc.canStartPictureInPictureAutomaticallyFromInline = YES;
   [self addChildViewController:pvc]; pvc.view.frame = self.view.bounds; pvc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight; [self.view insertSubview:pvc.view aboveSubview:_host]; [pvc didMoveToParentViewController:self];
-  pvcSub = sub_label(); pvcSub.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin; [pvc.contentOverlayView addSubview:pvcSub]; }
+  pvcSub = ios_captions_create(); pvcSub.frame = pvc.contentOverlayView.bounds; [pvc.contentOverlayView addSubview:pvcSub]; }
 - (void)letGo { if (pvc) { pvc.player = nil; pvc.delegate = nil; [pvc willMoveToParentViewController:nil]; [pvc.view removeFromSuperview]; [pvc removeFromParentViewController]; pvc = nil; pvcSub = nil; } }
 - (void)playerViewControllerWillStartPictureInPicture:(AVPlayerViewController *)c { (void)c; extern void ios_video_pip_set(int on); ios_video_pip_set(1); fprintf(stderr, "[pip] in (the film's window)\n"); }
 - (void)playerViewController:(AVPlayerViewController *)c failedToStartPictureInPictureWithError:(NSError *)e { (void)c; extern void ios_video_pip_set(int on); ios_video_pip_set(0); fprintf(stderr, "[pip] did not start: %s\n", e.localizedDescription.UTF8String); }
@@ -99,7 +95,7 @@ API_AVAILABLE(ios(13.0)) @interface SBFilmVC : UIViewController <AVPlayerViewCon
   else if (pvc && !pvc.view.hidden) { pvc.player = nil; pvc.view.hidden = YES; }
   if (m != mode) { mode = m; sub.hidden = m != 2; [self show_bar:m == 2]; if (m == 2) [self becomeFirstResponder]; else [self resignFirstResponder]; fprintf(stderr, "[film] its window shows %s\n", m == 1 ? "iOS's own player" : "libVLC's film with its bar"); }
   double now = CACurrentMediaTime(); if (now - uiAt < 0.1) return; uiAt = now;
-  char t[800]; player_sub_text(t, sizeof t); if (strcmp(t, lastSub)) { snprintf(lastSub, sizeof lastSub, "%s", t); NSString *s = @(t); if (!s) s = @""; sub.text = s; pvcSub.text = s; [self.view setNeedsLayout]; }
+  ios_captions_update(mode == 1 ? pvcSub : sub, mode == 1 || barOn);
   VidState vs = video_state(); int playing = vs == VID_PLAYING || vs == VID_BUFFERING;
   if (mode == 2) { double d = video_duration(), p = video_time(); if (d > 0 && fabs(slider.maximumValue - d) > 0.5) slider.maximumValue = (float)d; slider.enabled = d > 0;
     if (!dragging) { slider.value = (float)p; tNow.text = hms(p); } tEnd.text = d > 0 ? hms(d) : @"";

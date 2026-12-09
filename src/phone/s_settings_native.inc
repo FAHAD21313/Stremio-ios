@@ -429,7 +429,7 @@ static void panel_rows(SettingsRows rows) {
   }
 }
 
-static const char *subtitle_preview_font(int arabic) {
+const char *sb_subtitle_font_file(int arabic) {
   static const char *latin[] = {"InterVariable", "subs/roboto", "subs/opensans", "subs/notosans", "subs/lato",
     "subs/montserrat", "subs/sourcesans3", "subs/firasans", "subs/atkinson", "subs/merriweather", "subs/robotoslab"};
   static const char *arab[] = {"Cairo", "subs/notonaskh", "subs/notokufi", "subs/cairo", "subs/tajawal", "subs/almarai",
@@ -447,7 +447,7 @@ int sb_settings_preview(SBSettingsPreview *preview, char *art, size_t capacity) 
     if (i < 0 || i >= N(scales)) i = 2;
     int arabic_sample = arPickAt > 0 && app_now() - arPickAt < 2.5;
     preview->title = arabic_sample ? "عدتُ لأخبرك بشيء." : T("Where were you last night?");
-    preview->font = subtitle_preview_font(arabic_sample || i18n_rtl());
+    preview->font = sb_subtitle_font_file(arabic_sample || i18n_rtl());
     preview->size = 16 * scales[i] / 100.0f;
     preview->position = clampf(atoi(store_get("subsPosPct", "8")) / 100.0f, 0.03f, 0.30f);
     preview->background = strtof(store_get("subsBgStyle", "0"), NULL);

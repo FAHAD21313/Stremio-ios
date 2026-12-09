@@ -3299,6 +3299,16 @@ static const CueIx *cue_ix(void) {
   ix.sorted = 1; for (int i = 0; i < n; i++) { if (i && P.cues[i].s < P.cues[i - 1].s) ix.sorted = 0; ix.maxE[i] = i && ix.maxE[i - 1] > P.cues[i].e ? ix.maxE[i - 1] : P.cues[i].e; }
   return &ix;
 }
+static int shown_cues(double t, const CueIx *ix, const Cue *show[2]) {
+  int ns = 0;
+  if (!ix->sorted) { for (int i = 0; i < P.ncues; i++) if (t >= P.cues[i].s && t <= P.cues[i].e) { if (ns < 2) show[ns++] = &P.cues[i]; else { show[0] = show[1]; show[1] = &P.cues[i]; } } }
+  else { /* the last two cues showing at t: those starting by t (a binary search), back from there while an earlier one can still last until t */
+    int lo = 0, hi = P.ncues; while (lo < hi) { int mid = (lo + hi) / 2; if (P.cues[mid].s <= t) lo = mid + 1; else hi = mid; }
+    const Cue *f[2]; int nf = 0;
+    for (int i = lo - 1; i >= 0 && nf < 2; i--) { if (ix->maxE[i] < t) break; if (t >= P.cues[i].s && t <= P.cues[i].e) f[nf++] = &P.cues[i]; }
+    if (nf == 2) { show[0] = f[1]; show[1] = f[0]; ns = 2; } else if (nf == 1) { show[0] = f[0]; ns = 1; } }
+  return ns;
+}
 static int sub_is_arabic(void) { const char *l = ""; /* the subtitles on are Arabic (a file's, an addon's or the film's own) */
   if (!strncmp(P.curSub, "ext:", 4)) l = P.pick.lang; else if (!strncmp(P.curSub, "emb:", 4)) { int n = atoi(P.curSub + 4); for (int i = 0; i < P.nEmb; i++) if (P.emb[i].idx == n) l = P.emb[i].lang; }
   return !strncasecmp(l, "ar", 2) && (!l[2] || l[2] == '-' || l[2] == '_' || !strcasecmp(l, "ara") || !strncasecmp(l, "arab", 4)); }
@@ -3381,12 +3391,7 @@ static void draw_subs_lines(void) {
     return; }
   if (!P.ncues || !strncmp(P.curSub, "emb", 3)) return; double t = video_time() - P.subDelay; const Cue *show[2]; int ns = 0;
   const CueIx *ix = cue_ix();
-  if (!ix->sorted) { for (int i = 0; i < P.ncues; i++) if (t >= P.cues[i].s && t <= P.cues[i].e) { if (ns < 2) show[ns++] = &P.cues[i]; else { show[0] = show[1]; show[1] = &P.cues[i]; } } }
-  else { /* the last two cues showing at t: those starting by t (a binary search), back from there while an earlier one can still last until t */
-    int lo = 0, hi = P.ncues; while (lo < hi) { int mid = (lo + hi) / 2; if (P.cues[mid].s <= t) lo = mid + 1; else hi = mid; }
-    const Cue *f[2]; int nf = 0;
-    for (int i = lo - 1; i >= 0 && nf < 2; i--) { if (ix->maxE[i] < t) break; if (t >= P.cues[i].s && t <= P.cues[i].e) f[nf++] = &P.cues[i]; }
-    if (nf == 2) { show[0] = f[1]; show[1] = f[0]; ns = 2; } else if (nf == 1) { show[0] = f[0]; ns = 1; } }
+  ns = shown_cues(t, ix, show);
 #ifdef SB_IOS
   { static char was[80]; static double wasAt; char now[80]; snprintf(now, sizeof now, "%.60s", ns ? show[0]->t : ""); if (strcmp(now, was)) { fprintf(stderr, "[subline] at %.2f (%.0f ms after the last change) %d line(s): \"%s\"\n", t, (now_() - wasAt) * 1000, ns, now); snprintf(was, sizeof was, "%s", now); wasAt = now_(); } } /* TEMPORARY (iOS device tests) */
 #endif
@@ -4149,9 +4154,6 @@ const char *player_native_status(void) { return P.live ? status : loading_line(s
 int player_native_can_retry(void) { return P.canNext; }
 int player_native_loading(void) { return (!P.live && !P.quiet) || P.pw.on; }
 int player_native_play_now(void) { return P.pw.on; }
-void player_ios_captions_draw(void) {
-  if (P.open && P.live && !P.closing) draw_subs();
-}
 #endif
 
 void player_draw(void) {
@@ -4361,6 +4363,9 @@ static void sub_plain(const char *in, char *o, size_t cap) { size_t n = 0; int s
   for (const char *c = in; *c && n + 2 < cap; c++) { if (*c == '{' || *c == '<') { skip = *c; continue; } if (skip) { if ((skip == '{' && *c == '}') || (skip == '<' && *c == '>')) skip = 0; continue; }
     if (*c == '\\' && (c[1] == 'N' || c[1] == 'n')) { o[n++] = '\n'; c++; continue; } if (*c == '\\' && c[1] == 'h') { o[n++] = ' '; c++; continue; } if (*c == '\r') continue; o[n++] = *c; }
   while (n && (o[n - 1] == '\n' || o[n - 1] == ' ')) n--; o[n] = 0; }
+#ifdef SB_IOS
+#include "player_ios_captions.inc"
+#endif
 void player_sub_text(char *o, size_t cap) { o[0] = 0; if (!player_open() || cap < 4) return; char tmp[1200]; size_t n = 0;
   if (!strncmp(P.curSub, "emb:", 4) && SL.mkv && !SL.tv && mkv) { MkvLine ls[8]; static char tb[4096]; int k = mkv_lines_at(mkv, atoi(P.curSub + 4), video_time() - P.subDelay, ls, 8, tb, sizeof tb);
     for (int i = 0; i < k && n + 2 < cap; i++) { sub_plain(ls[i].t, tmp, sizeof tmp); if (!tmp[0]) continue; n += (size_t)snprintf(o + n, cap - n, "%s%s", n ? "\n" : "", tmp); if (n >= cap) n = cap - 1; } return; }

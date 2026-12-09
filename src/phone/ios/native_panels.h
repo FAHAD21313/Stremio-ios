@@ -71,7 +71,5 @@ void ios_panels_update(int foreground);
 int ios_settings_visible(void);
 int ios_sidebar_visible(void);
 int ios_profiles_visible(void);
-int ios_panels_owns_frame(void);
-void ios_panels_yield(void);
 
 #endif

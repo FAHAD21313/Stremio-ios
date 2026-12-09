@@ -39,6 +39,7 @@ static int extOn; static UIWindow *extWin; static void ext_watch(void); static i
 /* an iPad's film window (film_ios.m): the film's view there, whole, while the app's window browses */
 static UIView *filmHost;
 static __weak UIView *livePreviewHost;
+static __weak UIView *nativeVideoHost;
 /* the second player, iOS's own (see "iOS's own player" below) */
 @class SBPip;
 static int avHasVideo; static AVPlayer *av; static AVPlayerItem *avItem; static AVPlayerLayer *avLayer; static AVPlayerItemVideoOutput *avOut; static AVPictureInPictureController *pip; static SBPip *pipDel;
@@ -56,9 +57,9 @@ static void applySize(void); static void reopen(long long atMs); static void rec
 
 /* ---- the view: the whole window, under the app's drawing; moved and scaled as one (a GPU transform) ---- */
 static CGSize win_size(void) { UIWindow *w = ios_window(); return w ? w.bounds.size : CGSizeMake(1, 1); }
-static UIView *host(void) { return filmHost ?: (extOn && extWin ? extWin.rootViewController.view : (livePreviewHost ?: (UIView *)ios_window())); }
-static int away(void) { return filmHost || (extOn && extWin) || livePreviewHost; }
-static void place(void) { if (!view) return; CGSize s = away() ? host().bounds.size : win_size(); CGRect b = CGRectMake(0, 0, s.width, s.height);
+static UIView *host(void) { return filmHost ?: (extOn && extWin ? extWin.rootViewController.view : (nativeVideoHost ?: livePreviewHost ?: (UIView *)ios_window())); }
+static int away(void) { return filmHost || (extOn && extWin) || (!nativeVideoHost && livePreviewHost); }
+static void place(void) { if (!view) return; CGSize s = away() || nativeVideoHost ? host().bounds.size : win_size(); CGRect b = CGRectMake(0, 0, s.width, s.height);
   if (filmHost) { BOOL h = av != nil; if (view.hidden != h) view.hidden = h; } /* (iOS's own player shows it there itself) */
   if (!CGRectEqualToRect(view.bounds, b)) view.bounds = b; CGPoint c = CGPointMake(s.width / 2, s.height / 2); if (!CGPointEqualToPoint(view.center, c)) view.center = c;
   if (avLayer && !CGRectEqualToRect(avLayer.frame, b)) { [CATransaction begin]; [CATransaction setDisableActions:YES]; avLayer.frame = b; [CATransaction commit]; } }
@@ -70,6 +71,14 @@ void sb_live_preview_host(void *ptr) {
   UIView *container = host();
   if (!view || !container) return;
   if (view.superview != container) [container insertSubview:view atIndex:0];
+  place();
+  xf(curK, curTx, curTy);
+}
+void ios_native_video_host(UIView *container) {
+  nativeVideoHost = container;
+  UIView *target = host();
+  if (!view || !target) return;
+  if (view.superview != target) [target insertSubview:view atIndex:0];
   place();
   xf(curK, curTx, curTy);
 }

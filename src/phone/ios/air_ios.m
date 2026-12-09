@@ -154,5 +154,5 @@ int pplat_ext_film(char *name, int cap, int controlsUp) {
   /* the screen: AirPlay's film plays on with the phone locked, so it may sleep while the controls are away; a film drawn
      here (a cable, mirroring, libVLC) stops when the app leaves the front: kept on */
   int sleepOk = w == 2 && r == 1 && !controlsUp && pplat_fullscreen_on();
-  if (sleepOk != sleepWas) { sleepWas = sleepOk; if (sleepOk) SDL_EnableScreenSaver(); else if (pplat_fullscreen_on()) SDL_DisableScreenSaver(); }
+  if (sleepOk != sleepWas) { sleepWas = sleepOk; UIApplication.sharedApplication.idleTimerDisabled = !sleepOk && pplat_fullscreen_on(); }
   return st; }

@@ -13,7 +13,6 @@ int  ios_video_pip(void);              /* the film is in the small window (pictu
 void ios_video_pip_set(int on);
 int  ios_ext_where(void);              /* 0 the film here, 1 in a window on another screen, 2 iOS's external playback */
 void ios_film_tick(void);              /* service an iPad's film window (film_ios.m) */
-void ios_frame_pace(void);             /* wait for refresh only when drawing the OpenGL surface */
 const char *ios_docs_dir(void);
 char *ios_copy_pasteboard_text(void);  /* caller releases the copied UTF-8 text with free */
 void ios_set_pasteboard_text(const char *text);

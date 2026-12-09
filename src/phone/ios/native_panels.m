@@ -2,6 +2,7 @@
 #include "core/app.h"
 #include "phone/ios/ios.h"
 #include "phone/ios/native_bridge.h"
+#include "phone/ios/native_captions.h"
 #include "screens/player.h"
 #include "screens/saver.h"
 #include "screens/splash.h"
@@ -44,6 +45,7 @@ extern void *sb_native_guide_create(void);
 extern void *sb_native_player_create(void);
 extern void sb_native_player_update(void *controller);
 extern void sb_native_player_pause(void *controller);
+extern void ios_native_video_host(UIView *host);
 extern void *sb_native_qr_create(void);
 extern void *sb_native_collections_create(void);
 extern void sb_native_collections_update(void *controller);
@@ -77,6 +79,8 @@ static unsigned cast_sheet_session;
 static UIViewController *live;
 static UIViewController *guide;
 static UIViewController *native_player;
+static UIView *native_film;
+static UIView *native_captions;
 static UIViewController *qr;
 static unsigned qr_session;
 static UIViewController *collections;
@@ -119,25 +123,6 @@ int ios_login_resign(void) { return ios_login_visible() && sb_native_login_resig
 int ios_downloads_back(void) { return ios_downloads_visible() && sb_native_downloads_back((__bridge void *)downloads); }
 void ios_downloads_scroll_top(void) { if (ios_downloads_visible()) sb_native_downloads_scroll_top((__bridge void *)downloads); }
 
-int ios_panels_owns_frame(void) {
-  if (saver_on() || player_shown()) return 0;
-  return (ios_settings_visible() && sb_settings_page() >= 0 && (!app_overlay || sb_native_sheet_over_page())) ||
-         (splash.parentViewController && splash_up()) ||
-         (ios_login_visible() && sb_login_native_active()) ||
-         (ios_home_visible() && sb_home_active()) ||
-         (ios_collections_visible() && sb_collections_active()) ||
-         (ios_title_visible() && sb_title_active()) ||
-         (ios_live_visible() && sb_live_grid_active()) ||
-         (ios_search_visible() && sb_search_active()) ||
-         (ios_downloads_visible() && sb_downloads_active()) ||
-         (ios_library_visible() && app_allows_native_library()) ||
-         (card_menu.parentViewController && sb_card_menu_active()) ||
-         (ios_profiles_visible() && sb_profiles_editor_active()) ||
-         (guide.parentViewController && sb_guide_active()) ||
-         (qr.parentViewController && sb_native_qr_active()) ||
-         (ios_sidebar_visible() && sb_sidebar_requested());
-}
-
 void ios_panels_update(int foreground) {
   @autoreleasepool {
     UIViewController *host = foreground ? ios_vc() : nil;
@@ -149,6 +134,10 @@ void ios_panels_update(int foreground) {
     if (native_player.parentViewController && (!should_show_player || native_player.parentViewController != host)) {
       sb_native_player_pause((__bridge void *)native_player);
       unmount(native_player);
+      ios_native_video_host(nil);
+      [native_film removeFromSuperview];
+      native_film = nil;
+      native_captions = nil;
       if (!player_open()) native_player = nil;
     }
     int should_show_streams = kind == SB_SHEET_STREAMS;
@@ -314,7 +303,20 @@ void ios_panels_update(int foreground) {
     }
     if (should_show_player) {
       if (!native_player) native_player = (__bridge_transfer UIViewController *)sb_native_player_create();
-      if (!native_player.parentViewController) mount(native_player, host);
+      if (!native_player.parentViewController) {
+        native_film = [[UIView alloc] initWithFrame:host.view.bounds];
+        native_film.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        native_film.backgroundColor = UIColor.blackColor;
+        native_film.userInteractionEnabled = NO;
+        native_film.clipsToBounds = YES;
+        [host.view addSubview:native_film];
+        native_captions = ios_captions_create();
+        native_captions.frame = native_film.bounds;
+        [native_film addSubview:native_captions];
+        ios_native_video_host(native_film);
+        mount(native_player, host);
+      }
+      ios_captions_update(native_captions, 0);
       sb_native_player_update((__bridge void *)native_player);
     }
     if (should_show_streams) {
@@ -361,13 +363,5 @@ void ios_panels_update(int foreground) {
         [host.view bringSubviewToFront:qr.view];
       }
     }
-  }
-}
-
-void ios_panels_yield(void) {
-  /* Keep UIKit and scroll tracking responsive while there is no GL presentation to pace the C loop. */
-  @autoreleasepool {
-    CFRunLoopRunInMode((__bridge CFStringRef)UITrackingRunLoopMode, 0.002, true);
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.004, true);
   }
 }

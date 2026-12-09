@@ -214,10 +214,15 @@ out:
 }
 
 /* ---- the main thread ---- */
+#ifdef SB_IOS
+#include "phone/ios/native_captions.h"
+static uint64_t bitmap_frame;
+#endif
 static void shown_clear(void) {
-  for (int i = 0; i < shown.n; i++) { for (int k = 0; k < shown.ns[i]; k++) atlas_release(&shown.s[i * 4 + k]); free(shown.p[i].bm); }
+  for (int i = 0; i < shown.n; i++) { for (int k = 0; shown.ns && k < shown.ns[i]; k++) atlas_release(&shown.s[i * 4 + k]); free(shown.p[i].bm); }
   free(shown.p); free(shown.s); free(shown.ns); memset(&shown, 0, sizeof shown);
 }
+#ifndef SB_IOS
 static void upload(int i) { /* a piece into the atlas: whole, or as tiles of up to TILE px (at most 2x2: bigger is cut short) */
   Piece *p = &shown.p[i]; shown.ns[i] = 0; if (!p->bm) return;
   int tx = (p->w + TILE - 1) / TILE, ty = (p->h + TILE - 1) / TILE; if (tx > 2) tx = 2; if (ty > 2) ty = 2;
@@ -228,6 +233,7 @@ static void upload(int i) { /* a piece into the atlas: whole, or as tiles of up 
     AtlasSlot *s = &shown.s[i * 4 + shown.ns[i]]; if (atlas_put(b, w, h, -1, 1, s)) shown.ns[i]++; free(tmp);
   }
 }
+#endif
 static void start(MkvSession *mkv, int n, char *script, const char *url, const char *lang) {
   asssubs_close(); failSaid = 0; gotFrame = 0;
   Inst *A = calloc(1, sizeof *A); if (!A) { free(script); return; }
@@ -267,12 +273,39 @@ void asssubs_tick(double t, double rate, int playing, double fps, float vx, floa
   if (f->posOnly && f->n == shown.n) { for (int i = 0; i < f->n; i++) { shown.p[i].x = f->p[i].x; shown.p[i].y = f->p[i].y; } frame_free(f); return; } /* only the places moved */
   if (f->posOnly) { frame_free(f); return; } /* (a move for a frame that never came: the next whole one follows) */
   shown_clear(); gotFrame = 1; shown.n = f->n; shown.p = f->p; shown.fw = f->fw; shown.fh = f->fh; f->p = NULL; f->n = 0; free(f);
+#ifdef SB_IOS
+  bitmap_frame++;
+#else
   shown.s = calloc(shown.n ? shown.n * 4 : 1, sizeof *shown.s); shown.ns = calloc(shown.n ? shown.n : 1, sizeof *shown.ns);
-  for (int i = 0; i < shown.n; i++) upload(i);
+  if (shown.s && shown.ns) for (int i = 0; i < shown.n; i++) upload(i);
+#endif
 }
 static float brightK = 1; void asssubs_brightness(float k) { brightK = k <= 0 ? 1 : k > 1 ? 1 : k; } /* the viewer's subtitle brightness: the colours toward black */
 void asssubs_sample(int on) { Inst *A = cur; if (!A) return; on = !!on; pthread_mutex_lock(&A->mu); if (A->sample != on) { A->sample = on; pthread_cond_signal(&A->cv); } pthread_mutex_unlock(&A->mu); }
 int asssubs_visible(void) { return cur && shown.n > 0 && shown.fw > 0; } /* a styled line on screen now */
+#ifdef SB_IOS
+void sb_ass_captions(float scale, float offset, SBPlayerCaptionEmit emit, void *context) {
+  if (!asssubs_visible() || shown.fh <= 0) return;
+  for (int i = 0; i < shown.n; i++) {
+    const Piece *piece = &shown.p[i];
+    const uint32_t alpha = 255 - (piece->color & 255);
+    if (!alpha || !piece->bm || piece->w <= 0 || piece->h <= 0) continue;
+    const uint32_t red = (uint32_t)(((piece->color >> 24) & 255) * brightK);
+    const uint32_t green = (uint32_t)(((piece->color >> 16) & 255) * brightK);
+    const uint32_t blue = (uint32_t)(((piece->color >> 8) & 255) * brightK);
+    SBPlayerCaption caption = {
+      .kind = SB_CAPTION_ALPHA, .bitmap_id = (bitmap_frame << 32) | (uint32_t)i,
+      .width = piece->w, .height = piece->h, .pixels = piece->bm,
+      .color = RGBA(red, green, blue, alpha),
+      .x = offset + scale * piece->x / shown.fw,
+      .y = 1 - scale + scale * piece->y / shown.fh,
+      .w = scale * piece->w / shown.fw, .h = scale * piece->h / shown.fh
+    };
+    emit(context, &caption);
+  }
+}
+void asssubs_draw(void) {}
+#else
 void asssubs_draw(void) {
   if (!cur || !shown.n || shown.fw <= 0) return;
   float kx = 1920.0f / shown.fw, ky = 1080.0f / shown.fh;
@@ -285,3 +318,4 @@ void asssubs_draw(void) {
       gfx_alpha_tex_uv(atlas_tex(s->page), (p->x + ox) * kx, (p->y + oy) * ky, s->w * kx, s->h * ky, c, u0, v0, u1, v1); }
   }
 }
+#endif

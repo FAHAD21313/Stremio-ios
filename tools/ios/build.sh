@@ -143,7 +143,7 @@ PLATSRC=$(ls "$ROOT"/src/phone/ios/*.c "$ROOT"/src/phone/ios/*.m 2>/dev/null || 
 # the flags each file is built with (version, release, the defines): changed since the last build, every object again (dates alone kept 1.2.0 in a 1.2.1 build)
 DEFS_NOW="$( { printf '%s' "$CFLAGS" | sed 's/-DSB_GITREV=[^ ]* //'; cat "$D/include/mbedtls/mbedtls_config.h" 2>/dev/null; } | shasum | cut -c1-40)"; # (and the TLS library's own settings: atv_ios.c reads its structures)
  [ "$(cat "$B/obj/.defs" 2>/dev/null)" = "$DEFS_NOW" ] || { rm -f "$B"/obj/*.o; mkdir -p "$B/obj"; echo "$DEFS_NOW" > "$B/obj/.defs"; echo "== build flags changed: every object built again"; }
-for f in $CORE "$ROOT"/src/ui/*.c $SCREENS "$ROOT"/src/main.c "$ROOT"/src/phone/*.c $PLATSRC; do
+for f in $CORE "$ROOT"/src/ui/*.c $SCREENS "$ROOT"/src/phone/*.c $PLATSRC; do
   o="$B/obj/$(echo "${f#$ROOT/src/}" | tr / _).o"
   if [ ! -f "$o" ] || [ "$f" -nt "$o" ] || [ "$f" = "$ROOT/src/core/applog.c" ] || [ -n "$(find "$ROOT/src" \( -name '*.h' -o -name '*.inc' \) -newer "$o" | head -1)" ] || [ "$B/sbkeys.h" -nt "$o" ] || [ "$B/sbxk.h" -nt "$o" ]; then
     case "$f" in
@@ -167,7 +167,6 @@ NATIVE_OBJ="$B/obj/NativeUI.o"
 FW="-framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework ImageIO -framework OpenGLES -framework AVFoundation -framework AVKit -framework AudioToolbox -framework CoreAudio -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework CoreMotion  -framework GameController -framework Metal -framework CoreBluetooth -framework MediaPlayer -framework UserNotifications -framework Network -framework Security -framework SystemConfiguration -framework CoreServices -framework CoreText -framework CoreFoundation -framework MobileCoreServices"
 LIBS="$D/lib/libSDL2.a $D/lib/libcurl.a $D/lib/libmbedtls.a $D/lib/libmbedx509.a $D/lib/libmbedcrypto.a"; for l in everest p256m; do [ -f "$D/lib/lib$l.a" ] && LIBS="$LIBS $D/lib/lib$l.a"; done
 for l in sbprev sbdl; do [ -f "$D/lib/lib$l.a" ] && LIBS="$LIBS $D/lib/lib$l.a"; done
-[ -f "$D/lib/libSDL2main.a" ] && LIBS="$LIBS $D/lib/libSDL2main.a"
 [ -f "$D/lib/sbengine.framework/sbengine" ] || echo "   (no torrent engine yet: tools/ios/build-deps.sh engine)"
 $CXX $OPT -fobjc-arc -fobjc-link-runtime -o "$B/StremioOrigin.dbg" "${OBJS[@]}" "$NATIVE_OBJ" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS -F"$VLC" -framework MobileVLCKit $FW -framework SwiftUI -weak_framework CoreHaptics -lz -liconv -lresolv -lc++ -L"$SWIFTLIB" -L"$SDK/usr/lib/swift" -lswiftCore -Wl,-dead_strip -Wl,-rpath,/usr/lib/swift -Wl,-rpath,@executable_path/Frameworks
 # the build's id: the program's own UUID (LC_UUID: what atos and dwarfdump --uuid match) over SBBUILDID's dots
