@@ -169,7 +169,7 @@ LIBS="$D/lib/libSDL2.a $D/lib/libcurl.a $D/lib/libmbedtls.a $D/lib/libmbedx509.a
 for l in sbprev sbdl; do [ -f "$D/lib/lib$l.a" ] && LIBS="$LIBS $D/lib/lib$l.a"; done
 [ -f "$D/lib/libSDL2main.a" ] && LIBS="$LIBS $D/lib/libSDL2main.a"
 [ -f "$D/lib/sbengine.framework/sbengine" ] || echo "   (no torrent engine yet: tools/ios/build-deps.sh engine)"
-$CXX $OPT -fobjc-arc -fobjc-link-runtime -o "$B/StremioOrigin.dbg" "${OBJS[@]}" "$NATIVE_OBJ" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS -F"$VLC" -framework MobileVLCKit $FW -weak_framework CoreHaptics -lz -liconv -lresolv -lc++ -L"$SWIFTLIB" -L"$SDK/usr/lib/swift" -lswiftCore -Wl,-dead_strip -Wl,-rpath,/usr/lib/swift -Wl,-rpath,@executable_path/Frameworks
+$CXX $OPT -fobjc-arc -fobjc-link-runtime -o "$B/StremioOrigin.dbg" "${OBJS[@]}" "$NATIVE_OBJ" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS -F"$VLC" -framework MobileVLCKit $FW -framework SwiftUI -weak_framework CoreHaptics -lz -liconv -lresolv -lc++ -L"$SWIFTLIB" -L"$SDK/usr/lib/swift" -lswiftCore -Wl,-dead_strip -Wl,-rpath,/usr/lib/swift -Wl,-rpath,@executable_path/Frameworks
 # the build's id: the program's own UUID (LC_UUID: what atos and dwarfdump --uuid match) over SBBUILDID's dots
 # (core/applog.c), so Share logs, a crash report (X-SB-Build) and its record name the build its addresses belong to
 python3 - "$B/StremioOrigin.dbg" <<'PY'

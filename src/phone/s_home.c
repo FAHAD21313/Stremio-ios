@@ -23,8 +23,12 @@ float ph_live_row(float y, Scroll *s, int rowIdx, HitFn focus, int focusedIdx); 
 
 #include "core/homeslots.h"
 #include "core/store.h"
+#ifdef SB_IOS
+#include "phone/ios/native_home.h"
+static unsigned home_revision = 1, spotlight_revision, library_rows_revision;
+#endif
 #define MAXR 128 /* every catalog its row, as the TV's board (40 left the rest of an account with many addons out) */
-typedef struct { CatalogDef def; ItemList list; int got; Scroll s; int retries; double retryAt; int skipAt, skipAlt, more, paging; double pageAt; } HRow; /* skipAt..pageAt: the catalog's further pages, asked as the row is scrolled near its end (as the TVs') */ /* retryAt: no answer, asked again then (8, 20, 45 s) */
+typedef struct { CatalogDef def; ItemList list; int got; Scroll s; int retries; double retryAt; int skipAt, skipAlt, more, paging; double pageAt; unsigned revision; } HRow; /* skipAt..pageAt: the catalog's further pages, asked as the row is scrolled near its end (as the TVs') */ /* retryAt: no answer, asked again then (8, 20, 45 s) */
 typedef struct { HRow rows[MAXR]; int n; ItemList cw, up; Scroll cws, ups, v; unsigned lib, gen; int filter, fr, fi; float lastY[MAXR + 2]; int heroRow; Timer1 in; Timer1 sw; int swDir; double loadAt; int waitTold; int ord[MAXR + 4], nord; unsigned ordKey; } Board; /* ord: the rows in the person's order (-2 Continue Watching, -5 Live TV, -4 Upcoming, i a catalog's row), hidden ones out */
 static Board B[2]; /* Home, Discover */
 /* Discover's spotlight: this year's films and the trending series, alternating, eight in all; it slides on by itself
@@ -34,25 +38,34 @@ static Board B[2]; /* Home, Discover */
 static struct { Item it[NFEAT]; int n, load, gotM, gotS; ItemList m, sr; Scroll s; int idx, dragged; double touchAt; Tween dotW[NFEAT]; } F;
 /* the spotlight's picture kept while a page beside this one is shown (Settings, Library): swiped back to, it is there at
    once, never loaded again as it comes in (the pages' many posters would have pushed it out of the budget) */
+#ifndef SB_IOS
 static char keepUrl[600]; static int keepW, keepH, keepFit = 1;
 void ph_home_keep(void) { if (keepUrl[0] && keepW > 0) img_get_shaped(keepUrl, keepW, keepH, 0, keepFit); }
+#endif
 static int feat_keep(const Item *it) { return it->id[0] && (it->background[0] || it->poster[0]); }
 static void feat_from_rows(Board *b) { /* the spotlight from Home's own catalogs: the first titles of its rows, in turn */
   if (F.n) return; int at[MAXR] = { 0 }, any = 1;
   while (F.n < NFEAT && any) { any = 0; for (int i = 0; i < b->n && F.n < NFEAT; i++) { HRow *r = &b->rows[i]; if (!r->got) continue; if (b->filter && strcmp(r->def.type, b->filter == 1 ? "series" : "movie")) continue; /* (Series or Movies chosen: only those) */
       while (at[i] < r->list.n && !feat_keep(&r->list.items[at[i]])) at[i]++;
       if (at[i] < r->list.n) { const Item *c = &r->list.items[at[i]++]; int dup = 0; for (int k = 0; k < F.n; k++) if (!strcmp(F.it[k].id, c->id)) dup = 1; if (!dup) F.it[F.n++] = *c; any = 1; } } }
-  if (F.n) { F.touchAt = app_now(); for (int i = 0; i < NFEAT; i++) tween_set(&F.dotW[i], i == 0 ? 34 : 12); } }
+  if (F.n) { F.touchAt = app_now(); for (int i = 0; i < NFEAT; i++) tween_set(&F.dotW[i], i == 0 ? 34 : 12);
+#ifdef SB_IOS
+    spotlight_revision = ++home_revision;
+#endif
+  } }
+#ifndef SB_IOS
 static void feat_act(int a, int b2) { if (b2 < 0 || b2 >= F.n) return; Item it = F.it[b2];
   if (a == 1) { DetailParams p; memset(&p, 0, sizeof p); p.it = it; p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); }
   else if (a == 2) { lib_toggle(&it); toast(lib_has(it.id) ? T("Added to Library") : T("Removed from Library"), 1600, NULL); app_refresh_boards(); }
   else app_open_item(&it); }
+#endif
 /* the spotlight, drawn at y: each title a page of the strip; returns its height */
 /* a film's backdrop for other pages to show (Settings' previews): the spotlight's one, "" before it has any */
 const char *ph_home_backdrop(char *out, size_t cap) { out[0] = 0; if (!F.n) return out; const Item *hi = &F.it[F.idx]; const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) sb_fill_item(&full, hm, hi->type); else full = *hi; const char *b = sb_bg_mid(&full, out, cap); if (b != out) snprintf(out, cap, "%s", b ? b : ""); return out; }
 /* the titles of the spotlight, for Appearance's preview of "from the logo / artwork": i-th one's id, backdrop, logo, poster and name; the count */
 int ph_home_demo(int i, Item *out, char *bg, size_t cap) { if (!F.n) return 0; i %= F.n; const Item *hi = &F.it[i]; const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) { sb_fill_item(&full, hm, hi->type); if (!full.poster[0]) snprintf(full.poster, sizeof full.poster, "%s", hi->poster); } else full = *hi;
   *out = full; const char *b = sb_bg_mid(&full, bg, cap); if (b != bg) snprintf(bg, cap, "%s", b ? b : ""); return F.n; }
+#ifndef SB_IOS
 static uint32_t disc_page(void) { return col_mix(PAGE | 0xff000000u, ACC | 0xff000000u, 0.18f); } /* Discover's page: tinted by the shown title's colour */
 /* Series or Movies chosen (or All again): the spotlight's titles change; the picture shown stays until the new one's is
    in, then the new one comes over it, its words with it (no empty box, nothing popping in) */
@@ -118,6 +131,7 @@ static float feat_draw(float y) {
     float dx = W / 2 - tot / 2; for (int i = 0; i < F.n; i++) { float w = F.dotW[i].v, on = clampf((w - 12) / 22, 0, 1); gfx_rrect(dx, dy, w, 12, 6, col_mix(WHITE_A(80), WHITE_A(240), on)); if (i == F.idx && app_now() - F.touchAt < 5 && !F.s.drag) { float f = (float)((app_now() - F.touchAt) / 5); gfx_clip_push(dx, dy - 1, w * f, 14); gfx_rrect(dx, dy, w, 12, 6, ACC2 | 0xff000000u); gfx_clip_pop(); } /* (the whole dot revealed from its start: never a rounded shape narrower than its rounding) */ dx += w + 10; } } /* (the one shown fills up until it moves on) */
   return hh;
 }
+#endif
 static Board *me(void) { return &B[0]; } /* (one board: Home) */
 /* a Home row's titles as Home has them now, by its slot (Arrange rows draws each row with its own posters): kind 0
    Continue Watching, 1 Upcoming, 2 Live TV, 3 a catalog by its key ("c:" + its catalog's key, as core/homeslots.c) */
@@ -127,12 +141,20 @@ int ph_home_slot_items(int kind, const char *key, const Item **items) { Board *b
   if (kind == 4) { extern int ph_foryou_items(const Item **); return ph_foryou_items(items); }
   for (int i = 0; i < b->n; i++) { char k[80]; snprintf(k, sizeof k, "c:%.76s", b->rows[i].def.key[0] ? b->rows[i].def.key : b->rows[i].def.url); if (!strcmp(k, key)) { *items = b->rows[i].list.items; return b->rows[i].list.n; } }
   return 0; }
-static void lib_rows(Board *b) { itemlist_clear(&b->cw); lib_cw_items(&b->cw); itemlist_clear(&b->up); notify_upcoming(&b->up); b->lib = lib_version(); } /* Continue Watching (new episodes too) and Upcoming: from the library */
+static void lib_rows(Board *b) { itemlist_clear(&b->cw); lib_cw_items(&b->cw); itemlist_clear(&b->up); notify_upcoming(&b->up); b->lib = lib_version();
+#ifdef SB_IOS
+  library_rows_revision = ++home_revision;
+#endif
+} /* Continue Watching (new episodes too) and Upcoming: from the library */
 
 static void got_row(ItemList *l, int cached, void *ud) { (void)cached; unsigned tag = (unsigned)(uintptr_t)ud; Board *b = &B[tag >> 24]; int i = (tag >> 8) & 255; if ((tag & 255) != (b->gen & 255) || i >= b->n || !l) { if (l) itemlist_free(l); return; }
   HRow *r = &b->rows[i]; if (getenv("SB_HOMEDBG")) fprintf(stderr, "[home] %s: %d titles came (total %d, skip %d)\n", r->def.title, l->n, l->total, r->def.skip); /* (development) */ if (l->n > 0) taste_hide_list(l); /* (Not for me: out of every row, as the TVs') */ if (!l->n && l->total < 0 && !r->list.n && r->retries < 3) { static const double W[3] = { 8, 20, 45 }; r->retryAt = app_now() + W[r->retries]; r->retries++; itemlist_free(l); fprintf(stderr, "[home] %s: no answer, asked again in %.0f s\n", r->def.title, W[r->retries - 1]); return; } /* (an addon that makes its lists on demand: a slow first answer is not the end of the row) */
   if (!l->n && !r->got) fprintf(stderr, "[home] %s: answered with nothing (row hidden)\n", r->def.title); /* (a catalog empty here: a region's, a service the account lacks) */
-  if (l->n > 0 || !r->got) { int got = l->n; itemlist_clear(&r->list); r->list = *l; free(l); r->skipAt = got; r->skipAlt = r->list.total > got ? r->list.total : 0; r->more = r->def.skip && r->list.n > 0; r->paging = 0; } else itemlist_free(l); r->got = 1; }
+  if (l->n > 0 || !r->got) { int got = l->n; itemlist_clear(&r->list); r->list = *l; free(l); r->skipAt = got; r->skipAlt = r->list.total > got ? r->list.total : 0; r->more = r->def.skip && r->list.n > 0; r->paging = 0;
+#ifdef SB_IOS
+    r->revision = ++home_revision;
+#endif
+  } else itemlist_free(l); r->got = 1; }
 /* a further page of a row's catalog (the first brought 16): added at its end, the titles already there skipped; a page
    that brings nothing new, or says there is no more, ends it; a failed one is asked again 10 s later */
 static void on_page(ItemList *l, int more, void *ud) { unsigned tag = (unsigned)(uintptr_t)ud; Board *b = &B[tag >> 24]; int i = (tag >> 8) & 255;
@@ -142,11 +164,18 @@ static void on_page(ItemList *l, int more, void *ud) { unsigned tag = (unsigned)
   if (grow) { r->list.items = grow; for (int k = 0; k < l->n; k++) { int dup = 0; for (int j = 0; j < r->list.n && !dup; j++) dup = !strcmp(r->list.items[j].id, l->items[k].id); if (!dup && l->items[k].id[0]) r->list.items[r->list.n++] = l->items[k], add++; } }
   if (!add && got && r->skipAlt > r->skipAt) { r->skipAt = r->skipAlt; r->skipAlt = 0; itemlist_free(l); r->paging = 1; sb_catalog_page(&r->def, r->skipAt, on_page, ud); return; } /* (the same titles again: this addon pages by its own size) */
   r->skipAlt = 0; r->skipAt += l->total > got ? l->total : got; if (!got || !add || more == 0 || r->list.n >= 1000) r->more = 0;
+#ifdef SB_IOS
+  if (add) r->revision = ++home_revision;
+#endif
   if (getenv("SB_HOMEDBG")) fprintf(stderr, "[home] page of %s: %d new, %d in the row%s\n", r->def.title, add, r->list.n, r->more ? "" : " (the end)");
   itemlist_free(l); }
-static void row_more(Board *b, int i) { HRow *r = &b->rows[i]; float view = SB_W; /* (scrolled to within a screen and a half of the row's end: its next page) */
-  if (!r->more || r->paging || app_now() < r->pageAt || r->s.max <= 0 || r->s.pos < r->s.max - view * 1.5f) return;
+static void home_request_more(Board *b, int i) { HRow *r = &b->rows[i];
+  if (!r->more || r->paging || app_now() < r->pageAt) return;
   r->paging = 1; sb_catalog_page(&r->def, r->skipAt, on_page, (void *)(uintptr_t)(((unsigned)(b - B) << 24) | ((unsigned)i << 8) | (b->gen & 255))); }
+#ifndef SB_IOS
+static void row_more(Board *b, int i) { HRow *r = &b->rows[i];
+  if (r->s.max > 0 && r->s.pos >= r->s.max - SB_W * 1.5f) home_request_more(b, i); }
+#endif
 /* the person's order of Home's rows (homeLayout, the same rule as the TVs': core/homeslots.c); none saved: the phone's
    own (Continue Watching, Live TV, Upcoming, then the catalogs) */
 static unsigned lay_key(void) { const char *l = store_get("homeLayout", ""); unsigned h = 2166136261u; for (; *l; l++) h = (h ^ (unsigned char)*l) * 16777619u; return h ^ (unsigned)live_catalogs(); }
@@ -162,8 +191,9 @@ static void load(Board *b, int disc) {
   live_refresh(0); if (live_catalogs() > 0) { int k = 0; for (int i = 0; i < n; i++) if (!live_type(defs[i].type)) defs[k++] = defs[i]; n = k; } /* the live catalogs: in the Live TV row's All channels, not as rows of posters */
   for (int i = 0; i < b->n; i++) itemlist_clear(&b->rows[i].list); memset(b->rows, 0, sizeof b->rows); b->n = n; b->gen++;
   for (int i = 0; i < n; i++) { b->rows[i].def = defs[i]; b->rows[i].retries = 0; b->rows[i].retryAt = 0; sb_catalog(&b->rows[i].def, got_row, (void *)(uintptr_t)((disc << 24) | (i << 8) | (b->gen & 255))); }
-  lib_rows(b); home_order(b); b->fr = -1; (void)disc; F.n = 0; b->loadAt = app_now(); b->waitTold = 0; fprintf(stderr, "[home] %d rows asked\n", n);
+  lib_rows(b); home_order(b); b->fr = -1; (void)disc; F.n = F.idx = 0; b->loadAt = app_now(); b->waitTold = 0; fprintf(stderr, "[home] %d rows asked\n", n);
 }
+#ifndef SB_IOS
 static const Item *hero_item(Board *b) { for (int i = 0; i < b->n; i++) if (b->rows[i].list.n > 0 && (b->filter == 0 || !strcmp(b->rows[i].def.type, b->filter == 1 ? "series" : "movie"))) { b->heroRow = i; return &b->rows[i].list.items[0]; } return NULL; }
 static const Item *focused_item(void) { Board *b = me(); if (b->fr == -6) { extern const Item *ph_foryou_item(int); return ph_foryou_item(b->fi); } if (b->fr == -5) return ph_live_band_item(b->fi); if (b->fr == -2) return b->cw.n > b->fi ? &b->cw.items[b->fi] : NULL; if (b->fr == -4) return b->up.n > b->fi ? &b->up.items[b->fi] : NULL; if (b->fr == -3) return hero_item(b); if (b->fr >= 0 && b->fr < b->n && b->fi < b->rows[b->fr].list.n) return &b->rows[b->fr].list.items[b->fi]; return NULL; }
 static void focus(int r, int i) { Board *b = me(); b->fr = r; b->fi = i; const Item *it = focused_item(); if (it) { accent_tint_fetch(it->id, it->poster, it->logo); ph_logo_ahead(it); } } /* the title's colour is on its way before its page opens */
@@ -178,13 +208,15 @@ static int fAll; /* (Series or Movies chosen: an "All" chip first, back to every
 static void filter_set(int i, int b2) { (void)b2; Board *b = me(); int nf = fAll ? i : i + 1; if (nf == b->filter) return; b->swDir = nf > b->filter ? 1 : -1; b->filter = nf; timer_start(&b->sw, 0.34f); }
 static void ctx_act(int i, int b2) { if (fAll) { if (i == 0) { filter_set(0, b2); return; } i--; } if (i == 2) cats_act(0, 0); else filter_act(i + 1, b2); }
 static void cats_act(int a, int b2) { (void)a; (void)b2; Board *b = me(); const char *names[14]; static char buf[14][96]; int n = 0; for (int i = 0; i < b->n && n < 14; i++) { snprintf(buf[n], sizeof buf[n], "%s", T(b->rows[i].def.title)); names[n] = buf[n]; n++; } choices_open(T("Categories"), names, n, -1, cat_pick); }
+#endif
 
 static void enter(const void *params) { (void)params; Board *b = me(); bg_clear(); if (!b->n || b->lib != lib_version()) load(b, 0); else lib_rows(b); { extern int app_entered_by_swipe; if (app_entered_by_swipe) b->in.on = 0; else timer_start(&b->in, 0.4f); } } /* swiped back to: already in place */
 static void leave(void) {}
 static void tick(float dt) { (void)dt; { double now = app_now(); for (int k = 0; k < 2; k++) { Board *bb = &B[k]; for (int i = 0; i < bb->n; i++) { HRow *r = &bb->rows[i]; if (r->retryAt > 0 && now >= r->retryAt) { r->retryAt = 0; sb_catalog(&r->def, got_row, (void *)(uintptr_t)((k << 24) | (i << 8) | (bb->gen & 255))); } } } } Board *b = me(); if (!b->waitTold && b->loadAt > 0 && app_now() - b->loadAt > 30) { b->waitTold = 1; int w = 0; char names[400] = ""; size_t k = 0; for (int i = 0; i < b->n; i++) if (!b->rows[i].got) { w++; if (k + 60 < sizeof names) k += (size_t)snprintf(names + k, sizeof names - k, "%s%s", k ? ", " : "", b->rows[i].def.title); } if (w) fprintf(stderr, "[home] after 30 s, %d of %d rows still unanswered: %s\n", w, b->n, names); } /* (a row that never answers: which) */ timer_tick(&b->sw, dt); if (b->lib != lib_version()) lib_rows(b); timer_tick(&b->in, dt);
   { static unsigned adSig; static int seen; unsigned sg = sb_addons_sig(); if (!seen) { seen = 1; adSig = sg; } else if (sg != adSig) { adSig = sg; fprintf(stderr, "[home] the addons on changed (a profile switched, or one turned on or off): the rows made again\n"); app_refresh_boards(); } } } /* (each profile its own addons: its own rows, as the TVs' board does with sb_addons_sig) */
+#ifndef SB_IOS
 static void face_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_TICK, 0.5f); whos_open(0); }
-static void draw(void) {
+static void home_draw(void) {
   Board *b = me(); int disc = 1; float in = ease_apply(EASE_OUT, timer_x(&b->in));
   b->v.stopTop = 1; ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &b->v, 1); scroll_tick(&b->v); /* (never pulled down past its top: nothing is there) */
   /* Home: the cover of one title across the top (under the status bar), its logo, its genres, Play and My List on it;
@@ -257,7 +289,15 @@ static int key(int k) { Board *b = me();
 }
 static const Item *focused(void) { return focused_item(); }
 static int origin(float *x, float *y) { *x = SB_W / 2; *y = SB_H / 2; return 0; }
-Screen phHome = { enter, leave, key, tick, draw, focused, NULL, NULL, origin };
+Screen phHome = { enter, leave, key, tick, home_draw, focused, NULL, NULL, origin };
+#else
+static int key(int key) {
+  if (key == K_BACK) return ios_home_scroll_top();
+  if (key == K_CH_UP) { ios_home_scroll_top(); return 1; }
+  return 0;
+}
+Screen phHome = { .enter = enter, .leave = leave, .key = key, .tick = tick };
+#endif
 /* the TV's boards' hooks the core calls when the library changed */
 void board_invalidate(void) { B[0].lib = B[1].lib = ~0u; }
 /* a row family changed elsewhere (Trakt's watchlist): its rows asked again where they are (core/sync.c) */
@@ -275,6 +315,10 @@ void lib_from_bar(void) {}
 void tabs_warm_tick(void) {}
 /* the splash waits for Home's first rows; the screensaver and the background trailer ask the boards */
 int board_home_ready(void) { Board *b = &B[0]; for (int i = 0; i < b->n; i++) if (b->rows[i].got) return 1; return b->n == 0; }
+
+#ifdef SB_IOS
+#include "s_home_native.inc"
+#endif
 int board_spot_up(void) { return 0; }
 int board_saver_items(Item *out, int max) { Board *b = &B[0]; int n = 0; for (int i = 0; i < b->n && n < max; i++) for (int k = 0; k < b->rows[i].list.n && n < max && k < 8; k++) out[n++] = b->rows[i].list.items[k]; return n; }
 /* titles from Home's first poster rows (Discover's when Home has none) and the first row's name: the guide's and

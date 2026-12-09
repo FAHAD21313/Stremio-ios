@@ -1,0 +1,248 @@
+import UIKit
+
+struct HomeSpotlightItem: Equatable {
+    let title: String
+    let category: String
+    let summary: String
+    let backdrop: String
+    let logo: String
+}
+
+private final class SpotlightPagingLayout: UICollectionViewFlowLayout {
+    override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
+}
+
+@MainActor
+final class HomeSpotlightCell: UICollectionViewCell, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    private let layout = SpotlightPagingLayout()
+    private lazy var pager = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    private let dots = UIPageControl()
+    private var artwork: PosterArtwork?
+    private var items: [HomeSpotlightItem] = []
+    private var lastSize = CGSize.zero
+    private var nextAdvance: CFTimeInterval = 0
+    private var needsPosition = false
+    private(set) var selected = 0
+    var select: ((Int) -> Void)?
+    var open: ((Int) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layout.scrollDirection = .horizontal
+        layout.minimumLineSpacing = 0
+        layout.minimumInteritemSpacing = 0
+        pager.dataSource = self
+        pager.delegate = self
+        pager.isPagingEnabled = true
+        pager.showsHorizontalScrollIndicator = false
+        pager.backgroundColor = .clear
+        pager.register(SpotlightCover.self, forCellWithReuseIdentifier: "cover")
+        pager.translatesAutoresizingMaskIntoConstraints = false
+        dots.translatesAutoresizingMaskIntoConstraints = false
+        dots.hidesForSinglePage = true
+        dots.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.move(to: self.dots.currentPage, animated: true)
+        }, for: .valueChanged)
+        contentView.addSubview(pager)
+        contentView.addSubview(dots)
+        NSLayoutConstraint.activate([
+            pager.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            pager.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            pager.topAnchor.constraint(equalTo: contentView.topAnchor),
+            pager.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            dots.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            dots.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -2)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if lastSize != pager.bounds.size {
+            lastSize = pager.bounds.size
+            layout.invalidateLayout()
+            needsPosition = true
+        }
+        if needsPosition, !items.isEmpty, pager.bounds.width > 0 {
+            needsPosition = false
+            pager.layoutIfNeeded()
+            move(to: selected, animated: false)
+        }
+    }
+
+    func show(_ models: [HomeSpotlightItem], selected: Int, artwork: PosterArtwork) {
+        self.artwork = artwork
+        guard items != models else { return }
+        let countChanged = models.count != items.count
+        items = models
+        dots.numberOfPages = models.count
+        self.selected = max(0, min(selected, models.count - 1))
+        if countChanged || pager.indexPathsForVisibleItems.isEmpty {
+            pager.reloadData()
+            needsPosition = true
+            setNeedsLayout()
+        } else {
+            for path in pager.indexPathsForVisibleItems {
+                (pager.cellForItem(at: path) as? SpotlightCover)?.show(models[path.item], artwork: artwork)
+            }
+        }
+        dots.currentPage = self.selected
+        nextAdvance = CACurrentMediaTime() + 5
+    }
+
+    func advanceIfReady(_ now: CFTimeInterval) {
+        guard items.count > 1, now >= nextAdvance, !pager.isDragging, !pager.isDecelerating,
+              !UIAccessibility.isReduceMotionEnabled, !UIAccessibility.isVoiceOverRunning else { return }
+        move(to: (selected + 1) % items.count, animated: selected + 1 < items.count)
+    }
+
+    func suspend() { nextAdvance = CACurrentMediaTime() + 5 }
+
+    private func move(to index: Int, animated: Bool) {
+        guard items.indices.contains(index), pager.numberOfItems(inSection: 0) > index else { return }
+        selected = index
+        dots.currentPage = index
+        nextAdvance = CACurrentMediaTime() + 5
+        pager.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally,
+                           animated: animated && !UIAccessibility.isReduceMotionEnabled)
+        select?(index)
+    }
+
+    private func settle() {
+        let center = CGPoint(x: pager.bounds.midX, y: pager.bounds.midY)
+        guard let index = pager.indexPathForItem(at: center)?.item else { return }
+        selected = index
+        dots.currentPage = index
+        nextAdvance = CACurrentMediaTime() + 5
+        select?(index)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "cover", for: path)
+        if let cell = cell as? SpotlightCover, let artwork { cell.show(items[path.item], artwork: artwork) }
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt path: IndexPath) -> CGSize {
+        collectionView.bounds.size
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
+        collectionView.deselectItem(at: path, animated: true)
+        open?(path.item)
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { sb_panel_activity() }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settle() }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) { if !willDecelerate { settle() } }
+}
+
+@MainActor
+private final class SpotlightCover: UICollectionViewCell {
+    private let art = UIImageView()
+    private let logo = UIImageView()
+    private let scrim = CAGradientLayer()
+    private let name = UILabel()
+    private let category = UILabel()
+    private let summary = UILabel()
+    private var artRequest: Operation?
+    private var logoRequest: Operation?
+    private var model: HomeSpotlightItem?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        contentView.clipsToBounds = true
+        contentView.layer.cornerRadius = 16
+        contentView.backgroundColor = NativeStyle.surface
+        art.contentMode = .scaleAspectFill
+        logo.contentMode = .scaleAspectFit
+        logo.isHidden = true
+        scrim.colors = [UIColor.black.withAlphaComponent(0.05).cgColor, UIColor.black.withAlphaComponent(0.9).cgColor]
+        scrim.locations = [0.25, 0.92]
+        name.font = .preferredFont(forTextStyle: .title1)
+        category.font = .preferredFont(forTextStyle: .footnote)
+        summary.font = .preferredFont(forTextStyle: .subheadline)
+        name.numberOfLines = 2
+        category.numberOfLines = 2
+        summary.numberOfLines = 3
+        for label in [name, category, summary] {
+            label.textColor = .white
+            label.adjustsFontForContentSizeCategory = true
+        }
+        let details = UIStackView(arrangedSubviews: [logo, name, category, summary])
+        details.axis = .vertical
+        details.alignment = .leading
+        details.spacing = 5
+        art.translatesAutoresizingMaskIntoConstraints = false
+        details.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(art)
+        contentView.layer.addSublayer(scrim)
+        contentView.addSubview(details)
+        NSLayoutConstraint.activate([
+            art.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            art.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            art.topAnchor.constraint(equalTo: contentView.topAnchor),
+            art.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            details.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            details.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -20),
+            details.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -42),
+            logo.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.44),
+            logo.heightAnchor.constraint(equalToConstant: 55)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        scrim.frame = contentView.bounds
+        CATransaction.commit()
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        artRequest?.cancel()
+        logoRequest?.cancel()
+        art.image = nil
+        logo.image = nil
+        logo.isHidden = true
+        name.isHidden = false
+        model = nil
+    }
+
+    func show(_ item: HomeSpotlightItem, artwork: PosterArtwork) {
+        guard item != model else { return }
+        let previous = model
+        model = item
+        name.text = item.title
+        category.text = item.category
+        summary.text = item.summary
+        accessibilityLabel = [item.title, item.category, item.summary].joined(separator: ", ")
+        if previous?.backdrop != item.backdrop {
+            artRequest?.cancel()
+            artRequest = artwork.request(poster: "", backdrop: item.backdrop, pixels: 860) { [weak self] result in
+                guard let self, self.model?.backdrop == item.backdrop else { return }
+                self.art.image = result?.image
+            }
+        }
+        if previous?.logo != item.logo {
+            logoRequest?.cancel()
+            logo.isHidden = true
+            name.isHidden = false
+            logoRequest = artwork.request(poster: item.logo, backdrop: "", pixels: 400) { [weak self] result in
+                guard let self, self.model?.logo == item.logo else { return }
+                self.logo.image = result?.image
+                self.logo.isHidden = result == nil
+                self.name.isHidden = result != nil
+            }
+        }
+    }
+}

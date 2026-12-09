@@ -342,13 +342,29 @@ Screen phLive = { pg_enter, pg_leave, pg_key, NULL, pg_draw, pg_focused, pg_open
 
 /* ================= Home's Live TV row ================= */
 static ItemList band; static double bandAt; static unsigned bandSig;
+#ifdef SB_IOS
+static unsigned bandRevision;
+#endif
 static void band_fresh(void) {
   double now = app_now(); if (band.items && now - bandAt < 1.0) return; bandAt = now;
   ItemList b; int n = live_band(&b); unsigned h = 2166136261u; for (int i = 0; i < n; i++) for (const char *q = b.items[i].id; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u;
   if (band.items && h == bandSig && n == band.n) { itemlist_clear(&b); return; }
-  itemlist_clear(&band); band = b; bandSig = h; }
+  itemlist_clear(&band); band = b; bandSig = h;
+#ifdef SB_IOS
+  ++bandRevision;
+#endif
+}
+#ifdef SB_IOS
+int ph_live_native_band(const Item **items, unsigned *revision) {
+  band_fresh();
+  *items = band.items;
+  *revision = bandRevision;
+  return band.n;
+}
+#endif
 int ph_live_band(const Item **items) { band_fresh(); *items = band.items; return band.n; }
 const Item *ph_live_band_item(int i) { band_fresh(); return i >= 0 && i < band.n ? &band.items[i] : NULL; }
+#ifndef SB_IOS
 /* each badge glides to its place as the row changes (a channel watched goes first), a new one fades in; the row
    itself opens as it first comes (the rows under it move down with it, never a jump) */
 static struct { char id[SB_ID]; float x, a; int seen; } BG[32];
@@ -379,6 +395,7 @@ float ph_live_row(float y, Scroll *s, int rowIdx, HitFn focus, int focusedIdx) {
   gfx_opacity_pop();
   extern int phGhost; if (!phGhost && SCR == SCR_HOME && nv) live_probe_visible(ids, tys, nv);
   return h; }
+#endif
 
 /* ================= the player's Channels panel ================= */
 static struct { int cur; Pills pl; int opened; } PN;

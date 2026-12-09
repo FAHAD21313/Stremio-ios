@@ -299,7 +299,22 @@ float phone_tab_dx(int *nb) { int i = strip_at(SCR); float dx = F.down && F.drag
   }
   return dx;
 }
-static void tab_tick(void) { { int i = strip_at(SCR); if (i >= 0 && SCR != SCR_HOME && ((i > 0 && STRIP[i - 1] == SCR_HOME) || (i < 3 && STRIP[i + 1] == SCR_HOME))) { void ph_home_keep(void); ph_home_keep(); } } /* (Home beside: its spotlight's picture kept ready) */ tween_tick(&tabT, phDt); if (tabGoing && fabsf(tabT.v - tabT.to) < 0.5f) { extern int phoneSwipeBack; tabGoing = 0; tween_set(&tabT, 0); if (tabTo >= 0) { phoneSwipeBack = 1; app_go((Scr)tabTo, NULL, 1); } tabTo = -1; } }
+static void tab_tick(void) {
+#ifndef SB_IOS
+  int i = strip_at(SCR);
+  if (i >= 0 && SCR != SCR_HOME && ((i > 0 && STRIP[i - 1] == SCR_HOME) || (i < 3 && STRIP[i + 1] == SCR_HOME))) {
+    void ph_home_keep(void);
+    ph_home_keep();
+  }
+#endif
+  tween_tick(&tabT, phDt);
+  if (tabGoing && fabsf(tabT.v - tabT.to) < 0.5f) {
+    extern int phoneSwipeBack;
+    tabGoing = 0; tween_set(&tabT, 0);
+    if (tabTo >= 0) { phoneSwipeBack = 1; app_go((Scr)tabTo, NULL, 1); }
+    tabTo = -1;
+  }
+}
 float phone_back_k(void) { return F.down && F.drag == 7 ? backK : backT.v; }
 static float bar_back_k(void) { float b = phone_back_k(); return backGoing ? b + (1 - b) * backGo.v : b; } /* the bar's buttons: let go, they carry on with the page going out (they held still at the finger's last point, then jumped to the end: 2026-11-20) */
 /* the page as a card under the finger: how big (k) and moved by (tx, ty), the spot first touched staying under it;
@@ -1190,7 +1205,7 @@ static int key_down(SDL_Keycode sy, int cmd, int sh, int other, int rep) {
     if (!rep) key_back(); return 1; }
 #ifdef SB_IOS
   if ((ios_library_visible() || ios_settings_visible() || ios_sidebar_visible() || ios_search_visible() ||
-       ios_downloads_visible() || ios_login_visible()) && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
+       ios_downloads_visible() || ios_login_visible() || ios_home_visible()) && (sy == SDLK_TAB || sy == SDLK_LEFT || sy == SDLK_RIGHT || sy == SDLK_UP || sy == SDLK_DOWN ||
                                sy == SDLK_RETURN || sy == SDLK_KP_ENTER || sy == SDLK_SPACE)) return 1;
 #endif
   if (sy == SDLK_TAB) { kf_move(sh ? 5 : 4, 0); return 1; }

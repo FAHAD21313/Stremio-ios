@@ -20,6 +20,10 @@ recent searches and direct links. A catalog revision protects each result tap
 or hold against a late response for a previous edit. Poster decoding and image
 fetches use bounded workers.
 
+Home uses UIKit shelves for the current profile. The C application retains
+catalog ordering, paging, recommendation selection, and live availability.
+The rating deck uses SwiftUI with the existing watched-title and taste state.
+
 Run `bash tests/iosservices/run.sh` to exercise service dispatch order, HTTP and file
 callbacks, and disk persistence without starting SDL. Run **iOS IPA** manually from
 Actions. A successful build on `main` publishes the unsigned app as **Nightly #<build
@@ -44,6 +48,9 @@ number>**. CI omits private integration keys.
   details, offline playback and casting. Open Downloads from a notification.
 - Start with and without a saved session. Check sign-in validation, password
   autofill, failed requests, account links and guest access.
+- Check Home category jumps, filtering, pagination, row arrangement, and
+  restoring the scroll position after opening a title. Exercise spotlight paging,
+  recommendation moods, live badges, and rating gestures, undo and completion.
 
 ## Settings and iPad sidebar
 

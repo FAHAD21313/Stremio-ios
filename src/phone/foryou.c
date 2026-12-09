@@ -15,17 +15,28 @@
 #include "ui/img.h"
 #include "screens/player.h"
 #include <string.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#ifdef SB_IOS
+#include "phone/ios/native_home.h"
+#include "core/profiles.h"
+#endif
 
 static ItemList fy; static unsigned fyVer = ~0u; static int fyFilter = -1; static TasteMoment fyM; static Scroll fyS, chipS;
 static int pch[TMD_N], npch; /* the phone's pills: For you and every mood with picks enough, in one line that scrolls (no More); their order kept while the same moods stay */
 static unsigned shownVer = ~0u; static char shown[48][16]; static int nshown;
+#ifdef SB_IOS
+static unsigned fy_revision;
+#endif
 
 static int on_mobile(void) { extern const char *crashrep_net(void); const char *n = crashrep_net(); return n && !strncmp(n, "mobile", 6); }
 /* the picks for now: the engine's row, of the kind Home shows (Series or Films picked), on mobile data the downloaded first */
 static void refresh(int filter) {
   if (fyVer == taste_version() && fyFilter == filter) return; fyVer = taste_version(); fyFilter = filter;
+#ifdef SB_IOS
+  ++fy_revision;
+#endif
   itemlist_clear(&fy); ItemList all; memset(&all, 0, sizeof all); taste_row(&all, 40); taste_moment(&fyM);
   { int L[TMD_N], n = 0; for (int i = 0; i < fyM.nchips && n < TMD_N; i++) if (fyM.chips[i] != TMD_MORE) L[n++] = fyM.chips[i];
     int mo[TMD_N], nm = taste_moods_more(mo, TMD_N); for (int i = 0; i < nm && n < TMD_N; i++) { int in = 0; for (int k = 0; k < n; k++) in |= L[k] == mo[i]; if (!in && mo[i] != TMD_MORE) L[n++] = mo[i]; }
@@ -44,6 +55,9 @@ int ph_foryou_items(const Item **items) { refresh(fyFilter < 0 ? 0 : fyFilter); 
 
 /* ---- the row's head: For you as its own big pill (the row's name, no line of words over it), the moods lined up
    after it, a little smaller, scrolling on their own; the one in use lit ---- */
+static int rq_unrated(void);
+#define RATE_MIN 5
+#ifndef SB_IOS
 static ItemList fyOld; static double swapAt = -10; static int oldTile; static float oldPos; /* (what was shown when a pill was taken: its own layout, the Rate a few card with it, where it was scrolled) */ /* (a mood taken: the picks shown before go, the new ones come in one after another) */
 static void chip_act(int i, int b) { (void)b; if (i < 0 || i >= npch) return; int md = pch[i]; if (md == fyM.chosen || (md == TMD_FORYOU && fyM.chosen < 0)) return; pplat_haptic_k(HK_TICK, 0.5f);
   itemlist_clear(&fyOld); if (fy.n) { fyOld.items = malloc(sizeof(Item) * (size_t)fy.n); if (fyOld.items) { memcpy(fyOld.items, fy.items, sizeof(Item) * (size_t)fy.n); fyOld.n = fy.n; } } swapAt = app_now();
@@ -96,10 +110,36 @@ static void rate_card(float x, float y, float w, float h) {
   gfx_ring(x, y, w, h, R, 1, WHITE_A(pr ? 60 : 30)); gfx_scale_pop(); hit_act(x, y, w, h, rate_act, 0, 0); }
 
 /* the row: its room taken from the start (a placeholder while the first picks are built), so nothing under it moves */
-static int rq_unrated(void);
-#define RATE_MIN 5 /* (the tile shows once this many watched titles are unmarked) */
 static void rq_preview_open(void) { static int done; if (done || !getenv("SB_RATE_OPEN")) return; done = 1; extern void ph_rate_open(void); ph_rate_open(); } /* (the Mac preview: open it to look at, SB_RATE_DX / SB_RATE_DY hold a card mid-swipe) */
+#endif
 int ph_foryou_tile_now(void) { return rq_unrated() >= RATE_MIN && (fyM.chosen < 0 || fyM.chosen == TMD_FORYOU); }
+#ifdef SB_IOS
+int ph_foryou_native(int filter, const Item **items, unsigned *revision, int *rate, int *pending) {
+  if (!sb_signed_in()) { *items = NULL; *revision = 0; *rate = 0; *pending = 0; return 0; }
+  refresh(filter);
+  *items = fy.items;
+  *revision = fy_revision;
+  *rate = ph_foryou_tile_now();
+  *pending = !taste_ready() && !fy.n;
+  return fy.n;
+}
+int ph_foryou_native_moods(int *choices, size_t capacity, int *selected) {
+  const int n = npch < (int)capacity ? npch : (int)capacity;
+  memcpy(choices, pch, sizeof(int) * (size_t)n);
+  *selected = fyM.chosen < 0 ? TMD_FORYOU : fyM.chosen;
+  return n;
+}
+void ph_foryou_native_shown(unsigned revision, int index) {
+  if (revision != fy_revision || index < 0 || index >= fy.n) return;
+  if (shownVer != taste_version()) { shownVer = taste_version(); nshown = 0; }
+  const Item *it = &fy.items[index];
+  for (int i = 0; i < nshown; ++i) if (!strcmp(shown[i], it->id)) return;
+  if (nshown >= (int)(sizeof shown / sizeof shown[0])) return;
+  snprintf(shown[nshown++], sizeof shown[0], "%s", it->id);
+  taste_row_shown(it, index);
+}
+#endif
+#ifndef SB_IOS
 float ph_foryou_row(float y, HitFn focus, int rowIdx, int focusedIdx, int filter) {
   if (!sb_signed_in()) return 0; /* (Taste builds for an account: signed out, no row) */
   rq_preview_open();
@@ -125,6 +165,7 @@ float ph_foryou_row(float y, HitFn focus, int rowIdx, int focusedIdx, int filter
     { int seen = 0; for (int k = 0; k < nshown; k++) if (!strcmp(shown[k], fy.items[i].id)) { seen = 1; break; } /* (shown: told once a version, for the resting and the fallback) */
       if (!seen && nshown < 48) { snprintf(shown[nshown++], sizeof shown[0], "%s", fy.items[i].id); taste_row_shown(&fy.items[i], i); } } }
   return y + ch + 36 - top; }
+#endif
 
 /* ---- Rate a few: what this profile watched (newest first), none marked yet;
    one tap each (Love, Like, Not for me) or Skip; the card goes, the next comes forward. Marks go as every mark does:
@@ -136,11 +177,16 @@ float ph_foryou_row(float y, HitFn focus, int rowIdx, int focusedIdx, int filter
    minutes of it seen. A title only opened or played a moment is never offered */
 static int rq_watched(const cJSON *x) { const cJSON *st = js_obj(x, "state"); double ow = js_num(st, "overallTimeWatched", 0), du = js_num(st, "duration", 0); int tw = js_num(st, "timesWatched", 0) > 0, fw = js_num(st, "flaggedWatched", 0) > 0;
   if (tw || fw) return 1; if (!strcmp(js_str(x, "type", ""), "series")) return ow >= 40 * 60000.0; return (du > 0 && ow >= 0.5 * du) || ow >= 45 * 60000.0; }
-static int rq_unrated(void) { static double at = -10; static int n; if (app_now() - at < 3) return n; at = app_now(); n = 0; tpN = 0;
+static int rq_unrated(void) { static double at = -10; static int n; if (app_now() - at < 3) return n; at = app_now(); n = 0;
+#ifndef SB_IOS
+  tpN = 0;
+#endif
   const cJSON *lib = store_node("lib"), *x; if (!cJSON_IsObject(lib)) return 0;
   cJSON_ArrayForEach(x, lib) { if (!rq_watched(x)) continue;
     const char *id = js_str(x, "_id", ""); if (strncmp(id, "tt", 2) || taste_mark(id) != TASTE_NONE) continue;
+#ifndef SB_IOS
     const char *pu = js_str(x, "poster", ""); if (*pu && tpN < 12) snprintf(tpU[tpN++], sizeof tpU[0], "%s", pu); /* (the tile's wall) */
+#endif
     if (++n >= RATE_MAX) break; }
   return n; }
 static Item rq[RATE_MAX]; static int rqN, rqAt, rqEndReset;
@@ -153,6 +199,7 @@ static int rq_cmp(const void *a, const void *b) { double x = ((const RqH *)a)->t
 static void rq_build(void) {
   rqN = 0; rqAt = 0; rqEndReset = 1; const cJSON *lib = store_node("lib"), *x; int cap = cJSON_IsObject(lib) ? cJSON_GetArraySize(lib) : 0;
   RqH *h = calloc(cap ? (size_t)cap : 1, sizeof *h); int nh = 0;
+  if (!h) return;
   if (cap) cJSON_ArrayForEach(x, lib) { if (js_bool(x, "removed", 0) && !js_num(js_obj(x, "state"), "timesWatched", 0)) continue;
     if (!rq_watched(x)) continue;
     const char *mt = js_str(x, "_mtime", ""); double t = 0; { int Y, M, D, hh, mm; if (sscanf(mt, "%d-%d-%dT%d:%d", &Y, &M, &D, &hh, &mm) == 5) t = (((Y * 12.0 + M) * 31 + D) * 24 + hh) * 60 + mm; } h[nh].x = x; h[nh].t = t; nh++; }
@@ -160,6 +207,11 @@ static void rq_build(void) {
   for (int i = 0; i < nh; i++) rq_add(js_str(h[i].x, "_id", NULL), js_str(h[i].x, "type", "movie"), js_str(h[i].x, "name", ""), js_str(h[i].x, "poster", ""));
   free(h);
   } /* (only what this profile watched: never picks it has not seen) */
+static const char *rq_poster(const Item *it, char *buf, size_t cap) { if (it->poster[0]) return it->poster; snprintf(buf, cap, "https://images.metahub.space/poster/medium/%s/img", it->id); return buf; }
+static const char *rq_art(const Item *it, char *buf, size_t cap) { if (it->background[0]) return it->background; if (!strncmp(it->id, "tt", 2)) { snprintf(buf, cap, "https://images.metahub.space/background/medium/%s/img", it->id); return buf; } return rq_poster(it, buf, cap); }
+static void rq_meta_in(cJSON *m, void *ud) { (void)m; (void)ud; } /* the catalog's cache takes the answer */
+#define mk_col ph_mark_colour
+#ifndef SB_IOS
 /* Rate a few, as a dating app's deck: one poster on the dimmed page, the next ready under it (its picture asked ahead:
    never a blank card), the one carried tilting with the finger. Right Like, left Not for me, up Love; a flick counts
    as a long swipe; the round buttons under it do the same, with Undo (the last one back, its mark taken away) and
@@ -169,7 +221,6 @@ static float rqDX, rqDY, rqFX, rqFY, rqVX, rqVY, rqLX, rqLY, rqPull, rqPullFrom,
 static float rq_ease_to(float v, float to, float rate) { return v + (to - v) * clampf(phDt * rate, 0, 1); }
 static float smooth01(float x) { x = clampf(x, 0, 1); return x * x * (3 - 2 * x); } static double rqFlyAt, rqInAt, rqOpenPress, rqLT;
 static struct { int at, was, how; } rqH[RATE_MAX]; static int rqHN; /* (what was done, for Undo) */
-#define mk_col ph_mark_colour
 static GfxTarget rqTg; /* (the carried card drawn here first, then shown turned) */
 static void rq_go(int how) { if (rqAt >= rqN || rqFly) return; int m = how == 1 ? TASTE_LIKE : how == -1 ? TASTE_NO : how == 2 ? TASTE_LOVE : 0;
   if (rqHN < RATE_MAX) { rqH[rqHN].at = rqAt; rqH[rqHN].was = taste_mark(rq[rqAt].id); rqH[rqHN].how = how; rqHN++; }
@@ -178,10 +229,7 @@ static void rq_go(int how) { if (rqAt >= rqN || rqFly) return; int m = how == 1 
 static void rq_undo(void) { if (rqFly || !rqHN) return; rqHN--; int at = rqH[rqHN].at; taste_set_mark(rq[at].id, rq[at].type, rqH[rqHN].was); pplat_haptic_k(HK_TICK, 0.5f);
   rqAt = at; rqBack = rqH[rqHN].how ? rqH[rqHN].how : 3; rqInAt = app_now(); rqDX = rqDY = 0; for (int m = 0; m < 4; m++) rqSA[m] = 0; app_refresh_boards(); } /* (it comes back from the side it went; its mark gone everywhere) */
 static void rq_btn(int how, int b) { (void)b; if (how == 9) rq_undo(); else rq_go(how); }
-static const char *rq_poster(const Item *it, char *buf, size_t cap) { if (it->poster[0]) return it->poster; snprintf(buf, cap, "https://images.metahub.space/poster/medium/%s/img", it->id); return buf; }
-static const char *rq_art(const Item *it, char *buf, size_t cap) { if (it->background[0]) return it->background; if (!strncmp(it->id, "tt", 2)) { snprintf(buf, cap, "https://images.metahub.space/background/medium/%s/img", it->id); return buf; } return rq_poster(it, buf, cap); } /* (the backdrop: no title printed on it, the logo says it) */
 /* one card at its place, upright (drawn into the target when carried) */
-static void rq_meta_in(cJSON *m, void *ud) { (void)m; (void)ud; } /* (the meta lands in its cache: the card reads it from there) */
 static void rq_face(int i, float px, float py, float pw, float ph, float dx, float dy, int stamp) {
   char pb[200], pp[200]; GLuint t = img_get_shaped(rq_art(&rq[i], pb, sizeof pb), (int)pw, (int)ph, 26, 1); if (!t) t = img_get_shaped(rq_poster(&rq[i], pp, sizeof pp), (int)pw, (int)ph, 26, 1); if (!t || !ph_picture(t, px, py, pw, ph, 26, WHITE_A(255))) gfx_rrect(px, py, pw, ph, 26, RGB(28, 26, 36));
   gfx_rrect_v(px, py, pw, ph * 0.3f, 26, BLACK_A(90), BLACK_A(0)); gfx_rrect_v(px, py + ph * 0.35f, pw, ph * 0.65f, 26, BLACK_A(0), BLACK_A(235)); /* its logo at its foot, on a shade (its name when it has none) */
@@ -277,6 +325,9 @@ static void rq_draw(float a) {
   gfx_offset_pop(); gfx_opacity_pop(); }
 static const PhSheet rateSheet = { rq_draw, NULL, NULL, -680 };
 void ph_rate_open(void) { rq_build(); if (!rqN) { toast(T("Nothing to rate yet"), 2000, NULL); return; } rqDX = rqDY = rqPull = 0; rqDrag = rqFly = rqClosing = rqBack = rqLock = rqSwipeShut = 0; rqHN = 0; for (int k = 0; k < 5; k++) rqBL[k] = 0; for (int m = 0; m < 4; m++) rqSA[m] = 0; rqInAt = app_now(); rqOpenPress = ph_last_press(); ph_sheet_open(&rateSheet); }
+#else
+#include "s_rate_native.inc"
+#endif
 
 /* ---- the marks offered once when a film or a season's last episode ends (the player asks, the page back): the phone's
    own sheet, the title's poster and name, Love / Like / Not for me; picked, swiped away or ten seconds untouched: gone.
