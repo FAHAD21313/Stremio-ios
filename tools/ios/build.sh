@@ -137,7 +137,7 @@ CFLAGS="$CFLAGS$HAVE"
 # ---- the app ----
 echo "== app (ios${CHECK:+, check})"; OBJS=()
 for f in "$TP"/crypto/*.c; do o="$B/tp/crypto_$(basename "${f%.c}").o"; [ -f "$o" ] && [ "$o" -nt "$f" ] || $CC -w $OPT -I$TP/crypto -c "$f" -o "$o"; OBJS+=("$o"); done
-SCREENS=$(ls "$ROOT"/src/screens/*.c | grep -v -E '/(board|detail|cwmenu|lib|search|settings|login|livehub|whos|crashcard|pstudio|tasteoffer)\.c$')   # the phone has its own in their places
+SCREENS=$(ls "$ROOT"/src/screens/*.c | grep -v -E '/(board|detail|cwmenu|lib|search|settings|login|livehub|whos|crashcard|pstudio|tasteoffer|streams)\.c$')   # the phone has its own in their places
 CORE=$(ls "$ROOT"/src/core/*.c | grep -v -E '/(castlink)\.c$')   # (the TV's cast receiver: a phone is never one)
 PLATSRC=$(ls "$ROOT"/src/phone/ios/*.c "$ROOT"/src/phone/ios/*.m 2>/dev/null || true)
 # the flags each file is built with (version, release, the defines): changed since the last build, every object again (dates alone kept 1.2.0 in a 1.2.1 build)

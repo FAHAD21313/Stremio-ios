@@ -1218,7 +1218,13 @@ static void key_back(void) { /* Esc: what is open closes, else one step back (Ho
   if (!app_overlay && !sheet && SCR == SCR_HOME && !app_can_back()) { if (screens[SCR] && screens[SCR]->key) screens[SCR]->key(K_BACK); return; }
   app_key(K_BACK, 1, 0); app_key(K_BACK, 0, 0); }
 static int key_down(SDL_Keycode sy, int cmd, int sh, int other, int rep) {
-  extern Screen searchLayer; int film = player_shown() && app_overlay != &sheetHost, edit = ph_editing(), app = SCR != SCR_LOGIN && app_splash_done && (!app_overlay || app_overlay == &sheetHost || app_overlay == &searchLayer); /* (Who's watching, the sign-in: no places to go to) */
+  extern Screen searchLayer;
+  int film = player_shown() && app_overlay != &sheetHost;
+#ifdef SB_IOS
+  if (sb_native_qr_active()) film = 0;
+#endif
+  int edit = ph_editing(), app = SCR != SCR_LOGIN && app_splash_done &&
+    (!app_overlay || app_overlay == &sheetHost || app_overlay == &searchLayer);
   if (cmd) { if (sy == SDLK_w) { if (rep) return 1; if (film) { extern void player_back(void); extern void phone_player_panel_close(void); phone_player_panel_close(); player_back(); return 1; } /* ⌘W: the film, the sheet, the search, the page closes */
       if (sideOpen) side_close(0, 0); else if (qpOpen) qp_close(0, 0); else if (sheet) ph_sheet_close(); else if (ph_search_on()) ph_search_close(); else if (app_overlay || app_can_back()) key_back(); return 1; }
     if (film || !app || rep) return sy == SDLK_f || sy == SDLK_COMMA || (sy >= SDLK_1 && sy <= SDLK_4); /* (the film first: the places wait) */

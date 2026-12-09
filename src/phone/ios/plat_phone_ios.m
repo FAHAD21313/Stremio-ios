@@ -321,6 +321,11 @@ static UIKeyCommand *kcmd(NSString *in, UIKeyModifierFlags m, NSString *title, i
   if (title) { NSString *t = @(T(title.UTF8String)); if (!t) t = title; if (@available(iOS 13.0, *)) k.title = t; k.discoverabilityTitle = t; } /* (in the app's language: its own dictionaries, asked each time iPadOS asks for the list) */ if (first) { if (@available(iOS 15.0, *)) k.wantsPriorityOverSystemBehavior = YES; } return k; } /* (first: before iPadOS's own use of the key, its focus moving) */
 static NSArray *key_commands(void) { extern int player_shown(void); NSMutableArray *a = [NSMutableArray array]; int film = player_shown(), typing = ios_field_up();
   const UIKeyModifierFlags C = UIKeyModifierCommand, S = UIKeyModifierShift;
+  if (film && ios_native_sheet_visible()) {
+    [a addObject:kcmd(UIKeyInputEscape, 0, @"Back", 0)];
+    [a addObject:kcmd(@"w", C, @"Close", 0)];
+    return a;
+  }
   if (film) { if (!typing) { [a addObject:kcmd(@" ", 0, @"Play / Pause", 1)]; }
     [a addObject:kcmd(UIKeyInputLeftArrow, 0, @"Back 10 Seconds", 1)]; [a addObject:kcmd(UIKeyInputRightArrow, 0, @"Forward 10 Seconds", 1)];
     [a addObject:kcmd(UIKeyInputLeftArrow, S, @"Back 1 Minute", 1)]; [a addObject:kcmd(UIKeyInputRightArrow, S, @"Forward 1 Minute", 1)];

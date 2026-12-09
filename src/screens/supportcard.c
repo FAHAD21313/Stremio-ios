@@ -77,6 +77,7 @@ int  supportcard_covers(void) { return C.open && !C.closing && C.in.v >= 0.999f 
 /* development / test: SB_SUPCARD_SELFTEST=1 (with SB_SUPPORTCARD=1): the card shows, Back closes it, its fade must be
    drawn, and once it is closed drawing it must add no hit areas; prints the result and exits (0 passed, 3 failed) */
 static int key(int k); static void draw(void); static int fadeDraws; /* (fadeDraws: the self-test's frames drawn while closing) */
+#ifndef SB_IOS
 static void selftest(void) {
   static int on = -1, phase; static double at; if (on < 0) on = getenv("SB_SUPCARD_SELFTEST") != NULL; if (!on) return;
   if (phase == 0 && C.open && !C.closing && app_now() - C.openAt > 1.0) { key(K_BACK); phase = 1; at = app_now(); }
@@ -84,8 +85,11 @@ static void selftest(void) {
     int n0 = hit_count(); draw(); int added = hit_count() - n0, ok = fadeDraws > 0 && added == 0;
     fprintf(stderr, "[supcard-selftest] %s: the close fade drew %d frames; closed, it added %d hit areas\n", ok ? "passed" : "FAILED", fadeDraws, added); exit(ok ? 0 : 3); }
   else if (app_now() > 40) { fprintf(stderr, "[supcard-selftest] FAILED: the card did not show and close\n"); exit(3); } }
+#endif
 void supportcard_tick(void) {
+#ifndef SB_IOS
   selftest();
+#endif
   if (C.open && !C.closing && player_open()) { close_card(0); /* a film started under it (the card opened as Continue Watching was tapped): it goes, as Maybe later; over the player it could not be touched */
 #ifdef SB_PHONE
     { void ph_sheet_close(void); ph_sheet_close(); }
@@ -233,7 +237,9 @@ static void card_body(float a, int rtl, int al, double t) { /* the card itself (
 #endif
     gfx_opacity_pop(); }
   gfx_scale_pop(); gfx_opacity_pop(); }
+#ifndef SB_IOS
 static Screen card = { NULL, NULL, key, tick, draw, NULL, NULL, NULL };
+#endif
 /* the guide's picture of it: the card as it draws it (its words and the codes, its keys left to the guide; sel 0..1: which code shows), t
    seconds after it came in, over whatever the picture has under it; the card itself is left as it was */
 void supportcard_picture(float sel, double t) {
