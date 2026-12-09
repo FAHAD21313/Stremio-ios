@@ -381,6 +381,7 @@ static struct { char ver[24], t[6][128], x[6][400], ic[6][32], st[128], ss[200];
 static void wn_ok(int a, int b) { (void)a; (void)b; ph_sheet_close(); }
 static void wn_url(int a, int b) { (void)b; const char *u = a ? welcome_github_url() : welcome_support_url(); if (u && *u && !pplat_open_url(u)) toast(u, 3000, NULL); }
 #include "ui/glass.h"
+#ifndef SB_IOS
 /* a pill as the sheets' own (Support's): round ends, glass; lit: the accent's glass, its words in the accent's ink */
 static void pill_btn(float x, float y, float w, float h, const char *label, int lit, HitFn act, int a, int b) {
   float r = h / 2, pk = press_hv(x, y, w, h), sc = 1 - 0.06f * pk + 0.06f * phHv; gfx_scale_push(sc, sc, x + w / 2, y + r);
@@ -416,9 +417,14 @@ static void wn_draw(float a) {
   if (gh) wn_round(bx + r, by + r, r, "ph_star", RGB(0xff, 0xc8, 0x57), 1);
   { const char *l = T("Continue"); float w = text_width(l, F_SMALL + 1, 800, 0) + 72; pill_btn(PAD + cw - w, by, w, bh, l, 1, wn_ok, 0, 0); } /* (round, as the pills beside it) */
 }
+#endif
 
 static void wn_gone(void) { store_set("whatsNewSeen", WN.ver); store_set("guideSeen", "1"); }
+#ifdef SB_IOS
+static const PhSheet wnSheet = { .gone = wn_gone, .native_kind = SB_SHEET_WHATS_NEW };
+#else
 static const PhSheet wnSheet = { wn_draw, NULL, wn_gone };
+#endif
 static int wn_load(void) {
   char p[1200]; snprintf(p, sizeof p, "%s/whatsnew-phone.json", plat_asset_dir()); FILE *f = fopen(p, "rb"); if (!f) { snprintf(p, sizeof p, "%s/whatsnew.json", plat_asset_dir()); f = fopen(p, "rb"); } if (!f) return 0; /* (the phone's own list first: the TV's speaks of its remote and its screen) */
   char buf[16384]; size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0; cJSON *j = cJSON_Parse(buf); if (!j) return 0;
@@ -581,6 +587,7 @@ void ph_leave_done(const Item *itp, int act) { Item it = *itp;
 void supportcard_choose(int i); void supportcard_sheet_gone(void); const char *welcome_support_url(void); const char *welcome_github_url(void);
 static void sup_link(int a, int b) { (void)b; const char *u = a ? welcome_github_url() : welcome_support_url(); if (u && *u && !pplat_open_url(u)) toast(u, 3000, NULL); supportcard_choose(0); }
 static void sup_pick(int a, int b) { (void)b; supportcard_choose(a); }
+#ifndef SB_IOS
 static void sup_draw(float a) {
   const char *sup = welcome_support_url(), *gh = welcome_github_url(); int nr = (sup[0] ? 1 : 0) + (gh[0] ? 1 : 0); const float RH = 96, cw = SB_W - 2 * PAD;
   const char *tt = T("Enjoying Stremio Origin?"), *ln = T("One person makes it in their spare time. Support or a star keeps it going.");
@@ -601,6 +608,7 @@ static void sup_draw(float a) {
   { const char *nv = T("Don't show again"); float nw = text_width(nv, F_SMALL + 1, 600, 0) + 48, nx = SB_W / 2 - nw / 2, pk = press_k(nx, ty, nw, 64); /* (quietly, under it) */
     text_draw(nv, SB_W / 2, ty + 32 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 600, WHITE_A(pk > 0 ? 220 : 140), 0, 0, ALIGN_CENTER); hit_act(nx, ty, nw, 64, sup_pick, 1, 0); }
 }
+#endif
 static void sup_gone(void) { supportcard_sheet_gone(); }
 /* ---- crash reports: after a crash (only a real one: core/crashrep.c), once, on Home still: what happened, what would
    be sent and where it goes, Send reports, Not now, and Never ask again quietly under them. Swiped away: not this one,
@@ -608,6 +616,7 @@ static void sup_gone(void) { supportcard_sheet_gone(); }
 #include "core/crashrep.h"
 static int crOpen, crAnswered;
 static void cr_pick(int a, int b) { (void)b; if (crAnswered) return; crAnswered = 1; crashrep_answer(a); pplat_haptic_k(a > 0 ? HK_POP : HK_TICK, 0.7f); if (a > 0) toast(T("Sent to the developer"), 2200, NULL); ph_sheet_close(); }
+#ifndef SB_IOS
 static void cr_draw(float a) {
   const float cw = SB_W - 2 * PAD; const char *tt = T("Stremio Origin closed unexpectedly"), *ln = T("Send crash reports by themselves? Only what led to the crash, sealed so only the developer can read it, and deleted after 30 days.");
   int n1 = text_wrap_count(tt, cw - 40, 3, F_H2, 800, -0.3f), n2 = text_wrap_count(ln, cw - 60, 5, F_SMALL + 1, 500, 0); if (n1 < 1) n1 = 1; if (n2 < 1) n2 = 1;
@@ -620,8 +629,13 @@ static void cr_draw(float a) {
   { const char *nv = T("Never ask again"); float nw = text_width(nv, F_SMALL + 1, 600, 0) + 48, nx = SB_W / 2 - nw / 2, pk = press_k(nx, ty, nw, 64);
     text_draw(nv, SB_W / 2, ty + 32 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 600, WHITE_A(pk > 0 ? 220 : 140), 0, 0, ALIGN_CENTER); hit_act(nx, ty, nw, 64, cr_pick, -1, 0); }
 }
+#endif
 static void cr_gone(void) { crOpen = 0; if (!crAnswered) { crAnswered = 1; crashrep_answer(0); } } /* (swiped away: not this one) */
+#ifdef SB_IOS
+static const PhSheet crSheet = { .gone = cr_gone, .native_kind = SB_SHEET_CRASH };
+#else
 static const PhSheet crSheet = { cr_draw, NULL, cr_gone, -620 };
+#endif
 void crashcard_tick(void) {
   if (crOpen || crAnswered || !crashrep_asking()) return;
   extern int app_splash_done; int welcome_is_open(void);
@@ -629,6 +643,11 @@ void crashcard_tick(void) {
   crOpen = 1; ph_sheet_open(&crSheet); fprintf(stderr, "[crashrep] the card asks\n"); }
 int crashcard_open(void) { return crOpen; }
 int crashcard_covers(void) { return 0; }
+#ifdef SB_IOS
+static const PhSheet supSheet = { .gone = sup_gone, .native_kind = SB_SHEET_SUPPORT };
+#include "s_dialogs_native.inc"
+#else
 static const PhSheet supSheet = { sup_draw, NULL, sup_gone, -620 }; /* (a small sheet: no wider than 620 on a wide screen) */
+#endif
 void ph_supsheet_open(void) { ph_sheet_open(&supSheet); }
 void ph_supsheet_close(void) { if (ph_sheet_on()) ph_sheet_close(); }

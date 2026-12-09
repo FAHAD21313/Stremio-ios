@@ -279,7 +279,9 @@ static void host_draw(void) { const PhSheet *s = sheet ? sheet : closing; sheetS
 static int host_origin(float *x, float *y) { *x = SB_W / 2; *y = SB_H; return 1; }
 static Screen sheetHost = { NULL, NULL, host_key, host_tick, host_draw, NULL, NULL, NULL, host_origin, NULL };
 #ifdef SB_IOS
+static unsigned native_sheet_session;
 int sb_native_sheet_kind(void) { return app_overlay == &sheetHost && sheet ? sheet->native_kind : 0; }
+unsigned sb_native_sheet_session(void) { return native_sheet_session; }
 int sb_native_sheet_over_page(void) {
   const PhSheet *current = sheet ? sheet : closing;
   return app_overlay == &sheetHost && current && current->native_kind;
@@ -288,7 +290,11 @@ void sb_native_sheet_close(void) { if (sb_native_sheet_kind()) ph_sheet_close();
 #endif
 void ph_sheet_open(const PhSheet *s) { if (F.down) ph_press_cancel(); if (app_overlay && app_overlay != &sheetHost) return;
   if (sheet && sheet != s && sheet->native_kind && sheet->gone) sheet->gone();
-  if (!sheet && closing && closing != s && sheetA.v > 0.001f) { queued = s; return; } /* another sheet still going: this one rises after it */ queued = NULL; closing = NULL; sheet = s; app_overlay = &sheetHost; anc = ancNext; if (frameNo - ancNext.at > 1) anc.on = 0; ancNext.on = 0; memset(&pull, 0, sizeof pull); pull.free = 1; tween_to(&sheetA, 1, 0.34f, EASE_WEB); phone_keyboard(0); }
+  if (!sheet && closing && closing != s && sheetA.v > 0.001f) { queued = s; return; } /* another sheet still going: this one rises after it */
+#ifdef SB_IOS
+  if (s->native_kind) ++native_sheet_session;
+#endif
+  queued = NULL; closing = NULL; sheet = s; app_overlay = &sheetHost; anc = ancNext; if (frameNo - ancNext.at > 1) anc.on = 0; ancNext.on = 0; memset(&pull, 0, sizeof pull); pull.free = 1; tween_to(&sheetA, 1, 0.34f, EASE_WEB); phone_keyboard(0); }
 void ph_sheet_close(void) { if (!sheet) { queued = NULL; return; } closing = sheet; sheet = NULL; pull.drag = 0; pull.vel = 0; tween_to(&sheetA, 0, 0.24f, EASE_CSS_EASE); }
 int ph_sheet_on(void) { return sheet != NULL || queued != NULL; }
 static void dim_act(int a, int b) { (void)a; (void)b; ph_sheet_close(); }
@@ -365,6 +371,7 @@ float sheet_panel(float h, float a) {
 /* a list of choices */
 static struct { char title[128]; char l[14][128]; int n, cur, wt[14]; void (*pick)(int); Scroll v; } CH; /* wt: a row's own weight (a font's name in that font), 0 the list's */
 static void ch_act(int i, int b) { (void)b; ph_sheet_close(); if (CH.pick) CH.pick(i); }
+#ifndef SB_IOS
 static void ch_draw(float a) {
   float rowH = 92, listH = CH.n * rowH, maxList = SB_H * 0.6f; if (listH > maxList) listH = maxList; float h = 116 + listH + INS_B + 24, y = sheet_panel(h, a), x0 = 12 + 20, xw = SB_W - 2 * x0;
   text_draw(CH.title, SB_W / 2, y + 40, F_BODY + 2, 800, TXT, -0.2f, SB_W - 2 * PAD, ALIGN_CENTER);
@@ -379,6 +386,16 @@ static void ch_draw(float a) {
   gfx_clip_pop();
 }
 static const PhSheet chSheet = { ch_draw, NULL, NULL };
+#else
+static const PhSheet chSheet = { .native_kind = SB_SHEET_CHOICES };
+const char *sb_choice_title(void) { return CH.title; }
+void sb_choice_snapshot(SBPanelEmit emit, void *context) {
+  for (int i = 0; i < CH.n; ++i) {
+    const int flags = SB_PANEL_CHECK | (i == CH.cur ? SB_PANEL_SELECTED : 0);
+    emit(context, &(SBPanelRow){ .kind = SB_PANEL_LINK, .title = CH.l[i], .flags = flags, .action = ch_act, .argument = i });
+  }
+}
+#endif
 void choices_open(const char *title, const char **lines, int n, int cur, void (*pick)(int i)) {
   snprintf(CH.title, sizeof CH.title, "%s", title); CH.n = n > 14 ? 14 : n; for (int i = 0; i < CH.n; i++) snprintf(CH.l[i], sizeof CH.l[i], "%s", lines[i]); CH.cur = cur; CH.pick = pick; memset(&CH.v, 0, sizeof CH.v); memset(CH.wt, 0, sizeof CH.wt); ph_sheet_open(&chSheet); }
 void choices_weights(const int *wt, int n) { for (int i = 0; i < n && i < 14; i++) CH.wt[i] = wt[i]; } /* (after choices_open: each row in its own font) */

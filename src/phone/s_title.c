@@ -345,7 +345,7 @@ static void coll_check(void) {
 static void tick(float dt) { coll_check(); timer_tick(&D.in, dt); faces_tick(); cast_tick();
   { static unsigned lv; unsigned lvNow = lib_version() + (tw_ver() * 2u + (unsigned)tw_on()) * 7919u; /* (Trakt's marks move it too) */ if (lv != lvNow) { lv = lvNow; if (D.ne && D.meta) { int *w = watched_map(); if (w) { free(D.watched); D.watched = w; } } } } } /* (watched marks follow the library: a film finished, the series caught up, earlier ones rewatched) */
 #ifndef SB_IOS
-static void title_draw(void) { ph_fly_ready(&D.it);
+static void title_page_draw(void) { ph_fly_ready(&D.it);
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &D.v, 1); scroll_tick(&D.v);
   int wide = SB_W > SB_H; /* sideways (a tablet held flat), as on the TV: the picture fills the screen, the name, facts, pills and story on it */
   float y0 = -D.v.pos, coverH = SB_W * 9 / 16 + INS_T + 20; if (coverH > SB_H * 0.62f) coverH = SB_H * 0.62f; if (wide) coverH = SB_H; char buf[600];
@@ -478,8 +478,8 @@ static void sticky_logo(void) { if (!SL.on) return; SL.on = 0;
 static int key(int k) { if (k == K_CH_UP) { scroll_top(&D.v); return 1; } return 0; }
 static const Item *focused(void) { return NULL; }
 static int origin(float *x, float *y) { *x = SB_W / 2; *y = SB_H * 0.3f; return 1; }
-static void phDetail_out(float k) { phone_out(title_draw, k); }
-Screen phDetail = { enter, leave, key, tick, title_draw, focused, NULL, NULL, origin, phDetail_out };
+static void phDetail_out(float k) { phone_out(title_page_draw, k); }
+Screen phDetail = { enter, leave, key, tick, title_page_draw, focused, NULL, NULL, origin, phDetail_out };
 #else
 static int native_title_key(int key) {
   if (key == K_CH_UP) { ios_title_scroll_top(); return 1; }
