@@ -153,7 +153,13 @@ static void *run(void *arg) {
     int resized = nfw != fw || nfh != fh || nvw != vw || nvh != vh || nsc != scale || lineCh;
     if (resized) { fw = nfw; fh = nfh; vw = nvw; vh = nvh; scale = nsc; ass_set_frame_size(rd, fw, fh); if (vw > 0 && vh > 0) ass_set_storage_size(rd, vw, vh);
       /* the picture's own rectangle inside the frame: the script is laid out over it */
-      float k = fw / 1920.0f; int l = (int)(vx * k), tp = (int)(vy * (fh / 1080.0f)), rr = fw - (int)((vx + vww) * k), bb = fh - (int)((vy + vhh) * (fh / 1080.0f));
+#ifdef SB_IOS
+      const float sx = fw, sy = fh; /* UIKit supplies normalized video geometry. */
+#else
+      const float sx = fw / 1920.0f, sy = fh / 1080.0f;
+#endif
+      int l = (int)(vx * sx), tp = (int)(vy * sy);
+      int rr = fw - (int)((vx + vww) * sx), bb = fh - (int)((vy + vhh) * sy);
       ass_set_margins(rd, tp > 0 ? tp : 0, bb > 0 ? bb : 0, l > 0 ? l : 0, rr > 0 ? rr : 0); ass_set_use_margins(rd, 0); ass_set_font_scale(rd, scale > 0 ? scale : 1); }
     long long now = llround(t * 1000);
     int jumped = lastNow >= 0 && now < lastNow - 50; /* (seeks come as a new gen) */
@@ -259,7 +265,14 @@ int asssubs_too_slow(void) {
 }
 void asssubs_tick(double t, double rate, int playing, double fps, float vx, float vy, float vw, float vh, int videoW, int videoH, float scale) {
   Inst *A = cur; if (!A) return;
+#ifdef SB_IOS
+  const float w = SB_W, h = SB_H;
+  const float k = fminf(gfx_scale(), fminf(1920 / w, 1920 / h));
+  const int fw = (int)(w * k + 0.5f), fh = (int)(h * k + 0.5f);
+  vx /= w; vw /= w; vy /= h; vh /= h;
+#else
   float k = gfx_scale(); int fw = (int)(1920 * k + 0.5f), fh = (int)(1080 * k + 0.5f); if (fw > 1920) { fw = 1920; fh = 1080; } /* the drawable's pixels, at most full HD */
+#endif
   pthread_mutex_lock(&A->mu);
   double pred = A->t + (A->playing ? (wall() - A->tAt) * A->rate : 0);
   int nudge = fabs(pred - t) > 0.3 || playing != A->playing || fw != A->fw || fh != A->fh || videoW != A->vw || videoH != A->vh || scale != A->scale || vx != A->vx || vy != A->vy || vw != A->vww || vh != A->vhh;

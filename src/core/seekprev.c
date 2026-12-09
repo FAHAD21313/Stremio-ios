@@ -646,7 +646,7 @@ int sp_get(double t, SpPic *out) { return sp_get_at(t, 1, -1, out); }
 #ifdef SB_IOS
 /* Copy the existing JPEG while the worker can neither replace nor free it.
    UIKit decodes this small image outside the main thread. */
-size_t sb_player_preview(double time, unsigned char *bytes, size_t capacity, int *key) {
+size_t sb_player_preview(double time, int offset, unsigned char *bytes, size_t capacity, int *key) {
   Ctx *c = cur;
   if (!c || !bytes || !key || !isfinite(time) || pthread_mutex_trylock(&c->mu)) return 0;
   int target = key_at_or_before(c, time);
@@ -656,6 +656,10 @@ size_t sb_player_preview(double time, unsigned char *bytes, size_t capacity, int
     index = target + 1;
     while (index < c->nk && c->e[index].st != 2) index++;
   }
+  if (offset && index >= 0 && index < c->nk) {
+    int step = offset < 0 ? -1 : 1;
+    do index += step; while (index >= 0 && index < c->nk && c->e[index].st != 2);
+  }
   size_t length = 0;
   if (index >= 0 && index < c->nk && c->e[index].jpg && c->e[index].len > 0 && (size_t)c->e[index].len <= capacity) {
     if (*key != index) {
@@ -663,7 +667,9 @@ size_t sb_player_preview(double time, unsigned char *bytes, size_t capacity, int
       memcpy(bytes, c->e[index].jpg, length);
       *key = index;
     }
-    shownK = index;
+    if (offset == 0) shownK = index;
+  } else if (offset) {
+    *key = -1;
   }
   pthread_mutex_unlock(&c->mu);
   return length;

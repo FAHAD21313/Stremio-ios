@@ -37,6 +37,7 @@ private struct PlayerView: View {
     @ObservedObject var model: PlayerModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var state: PlayerModel.State { model.state }
+    private var direction: LayoutDirection { i18n_rtl() != 0 ? .rightToLeft : .leftToRight }
 
     var body: some View {
         GeometryReader { geometry in
@@ -58,7 +59,7 @@ private struct PlayerView: View {
                     }
                     .padding(14)
                     .frame(maxHeight: .infinity, alignment: .top)
-                } else if state.loading && !state.locked {
+                } else if !state.playing && !state.locked {
                     HStack {
                         playerIcon("chevron.backward", "Back") { model.action(SB_PLAYER_BACK) }
                         Spacer()
@@ -81,6 +82,18 @@ private struct PlayerView: View {
                     }
                     .padding(14)
                     .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 14))
+                    .allowsHitTesting(false)
+                }
+                if state.tuning && state.panel == 0 && !state.channel.isEmpty {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(state.channel).font(.subheadline.weight(.semibold))
+                            Text(panelText("Tuning in…")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(10).background(.black.opacity(0.78), in: Capsule())
+                    .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .allowsHitTesting(false)
                 }
                 if state.levelKind != 0 { level }
@@ -107,6 +120,7 @@ private struct PlayerView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state.panel)
         }
         .foregroundStyle(.white)
+        .environment(\.layoutDirection, direction)
         .preferredColorScheme(.dark)
         .accessibilityAction(.escape) { model.action(SB_PLAYER_BACK) }
     }
@@ -139,7 +153,13 @@ private struct PlayerView: View {
                 playerIcon("chevron.backward", "Back") { model.action(SB_PLAYER_BACK) }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(state.title).font(.headline).lineLimit(1)
-                    if !state.facts.isEmpty { Text(state.facts).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
+                    HStack(spacing: 5) {
+                        if !state.facts.isEmpty { Text(state.facts).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
+                        if !state.rating.isEmpty {
+                            Text(state.rating).font(.caption2.weight(.bold))
+                                .padding(4).overlay(RoundedRectangle(cornerRadius: 4).stroke(.white.opacity(0.5)))
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if state.airplay { PlayerAirPlay().frame(width: 44, height: 44) }
@@ -152,6 +172,10 @@ private struct PlayerView: View {
                 Text(state.warning).font(.caption).padding(6).background(.black.opacity(0.7), in: Capsule()).allowsHitTesting(false)
             }
             if !state.peers.isEmpty { Text(state.peers).font(.caption).allowsHitTesting(false) }
+            if !state.external && !state.externalName.isEmpty {
+                Text(state.externalName).font(.caption).padding(6)
+                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 8)).allowsHitTesting(false)
+            }
             if state.downloadInfo { downloadDetails.frame(maxWidth: min(320, width * 0.7)) }
         }
     }
@@ -226,26 +250,29 @@ private struct PlayerView: View {
             if !state.specs.isEmpty {
                 Text(state.specs).font(.caption2).lineLimit(1).foregroundStyle(.secondary).allowsHitTesting(false)
             }
-            HStack(spacing: 6) {
-                if state.channels { playerIcon("tv", "Channels") { model.action(SB_PLAYER_PANEL, 9) } }
-                if state.next { playerIcon("forward.end.fill", "Next episode") { model.action(SB_PLAYER_NEXT) } }
-                if state.episodes { playerIcon("rectangle.stack", "Episodes") { model.action(SB_PLAYER_PANEL, 1) } }
-                if state.playing { playerIcon("captions.bubble", "Audio & subtitles") { model.action(SB_PLAYER_PANEL, 4) } }
-                if !state.trailer { playerIcon("list.bullet", "Sources") { model.action(SB_PLAYER_PANEL, 2) } }
-                if state.playing && !state.live {
-                    Button { model.action(SB_PLAYER_PANEL, 6) } label: {
-                        Text("\(state.speed.formatted())×").font(.subheadline.weight(.semibold))
-                            .frame(minWidth: 44, minHeight: 44)
-                            .background(.black.opacity(0.7), in: Capsule())
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    if state.channels { playerIcon("tv", "Channels") { model.action(SB_PLAYER_PANEL, 9) } }
+                    if state.next { playerIcon("forward.end.fill", "Next episode") { model.action(SB_PLAYER_NEXT) } }
+                    if state.episodes { playerIcon("rectangle.stack", "Episodes") { model.action(SB_PLAYER_PANEL, 1) } }
+                    if state.playing { playerIcon("captions.bubble", "Audio & subtitles") { model.action(SB_PLAYER_PANEL, 4) } }
+                    if !state.trailer { playerIcon("list.bullet", "Sources") { model.action(SB_PLAYER_PANEL, 2) } }
+                    if state.playing && !state.live {
+                        Button { model.action(SB_PLAYER_PANEL, 6) } label: {
+                            Text("\(state.speed.formatted())×").font(.subheadline.weight(.semibold))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .background(.black.opacity(0.7), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(panelText("Speed"))
+                        .accessibilityValue("\(state.speed.formatted())×")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(panelText("Speed"))
-                    .accessibilityValue("\(state.speed.formatted())×")
-                }
-                if state.playing && !state.fitOnly {
-                    playerIcon("aspectratio", "Picture size", value: panelText(state.aspect == "fill" ? "Fill the screen" : state.aspect == "zoom" ? "Zoom" : "Original")) { model.action(SB_PLAYER_ASPECT) }
+                    if state.playing && !state.fitOnly {
+                        playerIcon("aspectratio", "Picture size", value: panelText(state.aspect == "fill" ? "Fill the screen" : state.aspect == "zoom" ? "Zoom" : "Original")) { model.action(SB_PLAYER_ASPECT) }
+                    }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -318,10 +345,13 @@ private struct PlayerView: View {
 
     private func scrubPreview(_ time: Double) -> some View {
         VStack(spacing: 5) {
-            if let image = model.preview {
-                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 230, maxHeight: 124)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            if let image = model.previews[0] {
+                HStack(spacing: 4) {
+                    previewImage(model.previews[-1], width: 72)
+                    previewImage(image, width: 152)
+                    previewImage(model.previews[1], width: 72)
+                }
+                .environment(\.layoutDirection, .leftToRight)
             }
             Text(playerTime(time)).font(.headline.monospacedDigit())
             if (0...99).contains(state.previewProgress) {
@@ -331,6 +361,17 @@ private struct PlayerView: View {
         }
         .padding(10)
         .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private func previewImage(_ image: CGImage?, width: CGFloat) -> some View {
+        if let image {
+            Image(decorative: image, scale: 1)
+                .resizable().aspectRatio(contentMode: .fit)
+                .frame(width: width)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else {
+            Color.clear.frame(width: width, height: 42)
+        }
     }
 
     private var level: some View {
@@ -348,12 +389,15 @@ private struct PlayerView: View {
 
     private func tray(in size: CGSize) -> some View {
         let portrait = size.height > size.width
-        let width = min(portrait ? size.width - 20 : size.width * 0.55, 520)
+        let landscapeFraction: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 0.44 : 0.52
+        let width = min(portrait ? size.width - 20 : size.width * landscapeFraction, 520)
         let height = min(portrait ? size.height * 0.54 : size.height - 20, 760)
         return PlayerTray(model: model, state: state)
+            .environment(\.layoutDirection, direction)
             .frame(width: max(1, width), height: max(1, height))
             .padding(10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: portrait ? .bottom : .trailing)
+            .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -373,6 +417,9 @@ struct PlayerTimeline: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.24)).frame(height: 4)
                     Capsule().fill(.white.opacity(0.42)).frame(width: width * fraction(state.buffered), height: 4)
+                    if state.downloadBuffer > 0 && state.downloadBuffer < 1 {
+                        Capsule().fill(.purple.opacity(0.65)).frame(width: width * CGFloat(state.downloadBuffer), height: 4)
+                    }
                     Capsule().fill(.white).frame(width: width * fraction(time), height: 4)
                     ForEach(state.marks, id: \.self) { mark in
                         Capsule().fill(.purple.opacity(0.85))

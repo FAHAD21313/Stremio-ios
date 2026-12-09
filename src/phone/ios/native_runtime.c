@@ -124,19 +124,7 @@ void ios_runtime_tick(double elapsed, int foreground) {
     ios_panels_update(0);
   }
 
-  static int pip_was;
-  int pip = !foreground && player_open() && ios_video_pip();
-  if (pip || pip_was) {
-    extern void pplat_pip_sub(const char *), player_sub_text(char *, size_t);
-    if (pip) {
-      if (!pip_was) pplat_pip_sub(NULL);
-      char captions[1200];
-      video_pump();
-      player_sub_text(captions, sizeof captions);
-      pplat_pip_sub(captions);
-    } else pplat_pip_sub("");
-    pip_was = pip;
-  }
+  if (!foreground && player_open() && ios_video_pip()) video_pump();
 
   if (app_quitting()) {
     ios_runtime_stop();

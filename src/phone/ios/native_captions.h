@@ -8,7 +8,7 @@ enum { SB_CAPTION_TEXT, SB_CAPTION_RGBA, SB_CAPTION_ALPHA };
 typedef struct {
   int kind, width, height, alignment, italic, bold;
   uint64_t bitmap_id;
-  float x, y, w, h, scale, font_size, background;
+  float x, y, w, h, font_size, background;
   uint32_t color, outline;
   const unsigned char *pixels;
   const char *text, *font;

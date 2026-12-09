@@ -9,13 +9,13 @@ final class PlayerModel: ObservableObject {
         var controls = false, locked = false, showLock = false, paused = false, playing = false
         var loading = true, waiting = false, failed = false, retry = false, live = false, channels = false
         var next = false, episodes = false, trailer = false, fitOnly = false, airplay = false, filmWindow = false
-        var downloadInfo = false, canPauseDownload = false, credits = false, external = false, playNow = false
+        var downloadInfo = false, canPauseDownload = false, credits = false, external = false, playNow = false, tuning = false
         var panelEpoch: UInt32 = 0
         var panel: Int32 = 0, sources: Int32 = 0, cast: Int32 = 0, download: Int32 = 0, downloadState: Int32 = -1
         var levelKind: Int32 = 0, seekStep: Int32 = 10, previewProgress: Int32 = -1, prompt: Int32 = 0
         var speed: Float = 1, downloadProgress: Float = 0, level: Float = 0, position: Float = 0, promptProgress: Float = -1
-        var time = 0.0, duration = 0.0, buffered = 0.0, delay = 0.0
-        var title = "", logo = "", backdrop = "", status = "", aspect = "", first = "", second = ""
+        var time = 0.0, duration = 0.0, buffered = 0.0, delay = 0.0, downloadBuffer = 0.0
+        var title = "", logo = "", backdrop = "", status = "", aspect = "", first = "", second = "", rating = "", channel = ""
         var facts = "", peers = "", downloadText = "", specs = "", warning = "", externalName = "", notice = ""
         var marks: [ClosedRange<Double>] = []
 
@@ -50,6 +50,8 @@ final class PlayerModel: ObservableObject {
             credits = raw.credits != 0
             external = raw.external == 1
             playNow = raw.play_now != 0
+            tuning = raw.tuning != 0
+            downloadBuffer = Double(raw.download_buffer)
             prompt = raw.prompt
             previewProgress = raw.preview_progress
             seekStep = raw.seek_step
@@ -70,16 +72,18 @@ final class PlayerModel: ObservableObject {
             aspect = panelString(raw.aspect)
             first = panelString(raw.prompt_first)
             second = panelString(raw.prompt_second)
+            rating = panelString(raw.rating)
+            channel = panelString(raw.channel)
         }
     }
 
     @Published private(set) var state = State()
-    @Published private(set) var preview: CGImage?
+    @Published private(set) var previews: [Int32: CGImage] = [:]
     @Published private(set) var scrubTime: Double?
     let artwork = PosterArtwork()
     private var refreshAt: TimeInterval = 0
     private var previewAt: TimeInterval = 0
-    private var previewKey: Int32 = -1
+    private var previewKeys: [Int32: Int32] = [:]
     private var previewGeneration = 0
     private let previewQueue = DispatchQueue(label: "app.origin.player.preview", qos: .userInitiated)
     private var previewBuffer = [UInt8](repeating: 0, count: 128 * 1024)
@@ -144,27 +148,35 @@ final class PlayerModel: ObservableObject {
     private func clearPreview() {
         previewGeneration &+= 1
         previewAt = 0
-        previewKey = -1
-        preview = nil
+        previewKeys.removeAll()
+        previews.removeAll()
     }
 
     private func updatePreview(_ time: Double, now: TimeInterval) {
         guard now >= previewAt else { return }
         previewAt = now + 0.12
         let capacity = previewBuffer.count
-        let size = previewBuffer.withUnsafeMutableBufferPointer {
-            sb_player_preview(time, $0.baseAddress, capacity, &previewKey)
-        }
-        guard size > 0 else { return }
-        let data = Data(previewBuffer.prefix(size))
-        previewGeneration &+= 1
         let generation = previewGeneration
-        previewQueue.async { [weak self] in
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.previewGeneration == generation else { return }
-                self.preview = image
+        for offset: Int32 in [0, -1, 1] {
+            var key = previewKeys[offset] ?? -1
+            let size = previewBuffer.withUnsafeMutableBufferPointer {
+                sb_player_preview(time, offset, $0.baseAddress, capacity, &key)
+            }
+            if key < 0 {
+                previewKeys.removeValue(forKey: offset)
+                if previews[offset] != nil { previews.removeValue(forKey: offset) }
+            }
+            guard size > 0 else { continue }
+            previewKeys[offset] = key
+            let bitmapKey = key
+            let data = Data(previewBuffer.prefix(size))
+            previewQueue.async { [weak self] in
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.previewGeneration == generation, self.previewKeys[offset] == bitmapKey else { return }
+                    self.previews[offset] = image
+                }
             }
         }
     }

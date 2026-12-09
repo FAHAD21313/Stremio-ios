@@ -18,7 +18,7 @@ void sb_player_phone_begin(void) {
   dlOpen = dlMode = dlReading = 0;
 }
 
-static const Dl *native_download(float *progress, int *state) {
+static const Dl *native_download(float *progress, int *state, float *buffer) {
   extern const Dl *ph_dl_find(const char *, const char *);
   Item item;
   char video[SB_VID];
@@ -26,6 +26,7 @@ static const Dl *native_download(float *progress, int *state) {
   dlMode = dlReading = 0;
   *state = -1;
   *progress = 0;
+  if (buffer) *buffer = 0;
   if (!player_now(&item, video, sizeof video, &stream)) return NULL;
   if (!strncmp(stream->url, "file:", 5)) { dlMode = 3; return NULL; }
   if (stream->p2p || strncmp(stream->url, "http", 4) || live_now()) return NULL;
@@ -33,6 +34,10 @@ static const Dl *native_download(float *progress, int *state) {
   dlMode = download && !strncmp(download->url, "p2p://", 6) ? 2 : 1;
   dlReading = !strncmp(stream->url, "http://127.0.0.1", 16);
   *state = ph_dl_state(item.id, video, progress);
+  if (buffer && download) {
+    extern float ph_dl_fraction(const char *, const char *);
+    *buffer = ph_dl_fraction(item.id, video);
+  }
   return download;
 }
 
@@ -75,6 +80,13 @@ void sb_player_phone_tick(float dt) {
     PGN.at = 0;
     PGN.g.n = 0;
     PGN.sess++;
+  }
+  if (ui_on() && strcmp(id, ageFor)) {
+    extern const char *player_title_type(void);
+    snprintf(ageFor, sizeof ageFor, "%s", id);
+    ageLbl[0] = 0;
+    ageSess++;
+    if (*id && !player_is_trailer()) rating_get(player_title_type(), id, on_age, (void *)(uintptr_t)ageSess);
   }
   static unsigned asked;
   if (asked != PGN.sess && player_live() && !player_is_trailer() && !strncmp(id, "tt", 2)) {
@@ -128,7 +140,13 @@ SBPlayerState sb_player_state(void) {
   state.cast_state = cast_icon_state();
   state.airplay = pplat_air_button();
   state.film_window = pplat_film_window_can();
-  const Dl *download = native_download(&state.download_progress, &state.download_state);
+  state.rating = ageLbl;
+  const LiveCard *channel = live_card();
+  if (channel->on && channel->it && !panel) {
+    state.channel = channel->it->name;
+    state.tuning = channel->tuning;
+  }
+  const Dl *download = native_download(&state.download_progress, &state.download_state, &state.download_buffer);
   state.download = dlMode;
   state.download_info = dlOpen && download;
   state.can_pause_download = dlMode == 2 && !dlReading && state.download_state != DL_DONE;
@@ -142,7 +160,7 @@ SBPlayerState sb_player_state(void) {
   const char *id = player_title_id();
   state.credits = !panel && !locked && player_credits_now() && taste_mark(id) == TASTE_NONE;
   char display[128];
-  state.external = pplat_ext_film(display, sizeof display, state.controls);
+  state.external = pplat_ext_film(display, sizeof display, state.controls || state.panel);
   state.subtitle_position = player_sub_pos();
   state.subtitle_delay = player_sub_delay();
   state.level_kind = app_now() < native_level_until ? native_level_kind : 0;
@@ -190,7 +208,7 @@ void sb_player_action(unsigned session, int action, int value, int extra) {
     case SB_PLAYER_DOWNLOADS: {
       float progress;
       int state;
-      const Dl *download = native_download(&progress, &state);
+      const Dl *download = native_download(&progress, &state, NULL);
       if (action == SB_PLAYER_DOWNLOAD && (dlMode == 1 || dlMode == 2)) a_dl(0, 0);
       if (action == SB_PLAYER_DOWNLOAD_INFO && download) { if (dlOpen) a_dlfold(0, 0); else dlOpen = 1; }
       if (action == SB_PLAYER_DOWNLOAD_PAUSE && dlMode == 2 && !dlReading && state >= 0 && state != DL_DONE) a_dlcardpause(0, 0);
@@ -355,7 +373,7 @@ void sb_player_text(int kind, int index, char *out, size_t cap) {
   } else if (kind == 3) {
     float progress;
     int state;
-    const Dl *download = native_download(&progress, &state);
+    const Dl *download = native_download(&progress, &state, NULL);
     if (!download) return;
     char received[32], total[32], peers[160] = "";
     bytes_s2((double)download->got, received, sizeof received);
@@ -374,7 +392,12 @@ void sb_player_text(int kind, int index, char *out, size_t cap) {
     for (int i = 0; i < PGN.g.n && used + 1 < cap; i++)
       used += (size_t)snprintf(out + used, cap - used, " · %s", parental_cat_name(PGN.g.cat[i]));
   } else if (kind == 6) {
-    pplat_ext_film(out, (int)cap, ui_on());
+    char device[128] = "";
+    int external = pplat_ext_film(device, sizeof device, ui_on() || panel);
+    const char *name = device[0] ? device : T("your TV");
+    if (external == 1) snprintf(out, cap, "%s", T1("Playing on {name}", "name", name));
+    else if (external == 2) snprintf(out, cap, "%s",
+      T1("The sound plays on {name}. To see the film there too, turn on Screen Mirroring", "name", name));
   } else if (kind == 4) {
     const char *text[8], *icons[8];
     int bold[8];

@@ -17,9 +17,5 @@ int sb_ios_dlclose(void *handle);
 #define dlopen sb_ios_dlopen
 #define dlsym sb_ios_dlsym
 #define dlclose sb_ios_dlclose
-/* the frame is drawn offscreen and shown in one pass (scene_ios.c): SDL_GL_SwapWindow goes through it */
-struct SDL_Window;
-void sb_ios_swap(struct SDL_Window *w);
-#define SDL_GL_SwapWindow sb_ios_swap
 #endif
 #endif

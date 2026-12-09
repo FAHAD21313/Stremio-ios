@@ -1301,8 +1301,9 @@ void app_tick(float dt) {
   if (SCR == SCR_LOGIN || splash_signed_in()) login_glow_bake();
   amb_bake();
 #endif
-  topnav_tick(dt); bg_tick(dt);
+  topnav_tick(dt);
 #ifndef SB_IOS
+  bg_tick(dt);
   lg_tick();
 #endif
   sync_tick(); scrobble_tick(); tw_tick(); live_tick(); update_tick(dt); best_tick();

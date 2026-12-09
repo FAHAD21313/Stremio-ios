@@ -9,9 +9,34 @@ struct PlayerTray: View {
     @State private var showStyle = false
 
     private struct Row {
-        var index: Int32
-        var column: Int32
-        var value: SBPlayerRow
+        let index: Int32
+        let column: Int32
+        let kind: Int32
+        let name: String, key: String, episode: String, detail: String, value: String, tag: String, artwork: String
+        let selected: Bool, pending: Bool, disabled: Bool, spoiler: Bool, upcoming: Bool
+        let download: Int32
+        let progress: Float
+
+        init(index: Int32, column: Int32) {
+            self.index = index
+            self.column = column
+            let raw = sb_player_row(column, index)
+            kind = raw.kind
+            name = panelString(raw.name)
+            key = panelString(raw.key)
+            episode = panelString(raw.episode)
+            detail = panelString(raw.subtitle)
+            value = panelString(raw.value)
+            tag = panelString(raw.tag)
+            artwork = panelString(raw.artwork)
+            selected = raw.selected != 0
+            pending = raw.pending != 0
+            disabled = raw.disabled != 0
+            spoiler = raw.spoiler != 0
+            upcoming = raw.upcoming != 0
+            download = raw.download
+            progress = raw.progress
+        }
     }
 
     private struct Source: Identifiable {
@@ -137,7 +162,7 @@ struct PlayerTray: View {
                         let title = panelString(sb_player_column(column))
                         if !title.isEmpty { Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4) }
                         ForEach(0..<max(0, sb_player_rows(column)), id: \.self) { index in
-                            row(Row(index: index, column: column, value: sb_player_row(column, index)))
+                            row(Row(index: index, column: column))
                         }
                     }
                 }
@@ -147,32 +172,31 @@ struct PlayerTray: View {
     }
 
     @ViewBuilder private func row(_ row: Row) -> some View {
-        let value = row.value
-        let name = panelString(value.name)
-        let key = panelString(value.key)
-        let episode = panelString(value.episode)
-        let detail = panelString(value.subtitle)
-        let current = panelString(value.value)
-        if value.kind == 0 {
+        let name = row.name
+        let key = row.key
+        let episode = row.episode
+        let detail = row.detail
+        let current = row.value
+        if row.kind == 0 {
             Text(name).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(8)
-        } else if value.kind == 1 {
+        } else if row.kind == 1 {
             ProgressView().frame(maxWidth: .infinity, minHeight: 44)
-        } else if value.kind == 2 {
+        } else if row.kind == 2 {
             Button {
                 pick(row, key: key, episode: episode, name: name)
             } label: {
                 HStack(spacing: 8) {
-                    episodeArtwork(value)
+                    episodeArtwork(row)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(name).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                         if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
                     }
                     Spacer(minLength: 0)
-                    if value.selected != 0 { Image(systemName: "checkmark") }
+                    if row.selected { Image(systemName: "checkmark") }
                 }
                 .padding(7).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             }.buttonStyle(.plain)
-        } else if value.kind >= 3 {
+        } else if row.kind >= 3 {
             if key == "dlyopen" {
                 delayControls(name)
             } else if key == "pos" {
@@ -184,15 +208,15 @@ struct PlayerTray: View {
                         .accessibilityLabel(name)
                         Text("\(Int(state.position))%").font(.caption.monospacedDigit())
                     }
-                }.padding(8).disabled(value.disabled != 0)
+                }.padding(8).disabled(row.disabled)
             } else if ["color", "bg", "bright", "size", "font", "fontar"].contains(key) {
-                styleMenu(key: key, name: name, current: current).disabled(value.disabled != 0)
+                styleMenu(key: key, name: name, current: current).disabled(row.disabled)
             } else {
-                let tag = panelString(value.tag)
+                let tag = row.tag
                 line(name, detail: detail, value: [current, tag].filter { !$0.isEmpty }.joined(separator: " · "),
-                     selected: value.selected != 0, pending: value.pending != 0) {
+                     selected: row.selected, pending: row.pending) {
                     pick(row, key: key, episode: episode, name: name)
-                }.disabled(value.disabled != 0)
+                }.disabled(row.disabled)
             }
         }
     }
@@ -202,12 +226,12 @@ struct PlayerTray: View {
         model.refresh(force: true)
     }
 
-    private func episodeArtwork(_ value: SBPlayerRow) -> some View {
-        NativeThumbnail(url: panelString(value.artwork), artwork: model.artwork, width: 96, height: 54, fill: true)
-            .blur(radius: value.spoiler != 0 ? 9 : 0)
+    private func episodeArtwork(_ value: Row) -> some View {
+        NativeThumbnail(url: value.artwork, artwork: model.artwork, width: 96, height: 54, fill: true)
+            .blur(radius: value.spoiler ? 9 : 0)
             .overlay {
-                if value.spoiler != 0 { Image(systemName: "eye.slash.fill").shadow(radius: 3) }
-                else if value.upcoming != 0 { Text(panelText("Upcoming")).font(.caption2).padding(4).background(.black.opacity(0.7), in: Capsule()) }
+                if value.spoiler { Image(systemName: "eye.slash.fill").shadow(radius: 3) }
+                else if value.upcoming { Text(panelText("Upcoming")).font(.caption2).padding(4).background(.black.opacity(0.7), in: Capsule()) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay(alignment: .bottomTrailing) {
@@ -267,7 +291,7 @@ struct PlayerTray: View {
         case "color": return (1, ["White", "Yellow", "Cyan"])
         case "bg": return (2, ["Off", "Black", "Translucent"])
         case "bright": return (3, ["100%", "80%", "60%", "40%"])
-        default: return (0, ["Smallest", "Smaller", "Small", "Normal", "Large", "Larger", "Largest"])
+        default: return (0, ["72%", "80%", "100%", "120%", "140%", "160%", "180%"])
         }
     }
 

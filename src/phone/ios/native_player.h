@@ -16,11 +16,11 @@ typedef struct {
   int controls, locked, show_lock, paused, playing, loading, waiting, failed, retry;
   int live, channels, next, episodes, trailer, fit_only, panel, sources;
   int cast_state, airplay, film_window, download, download_state, download_info, can_pause_download;
-  int prompt, preview_progress, seek_step, credits, has_warning, external, play_now;
-  float prompt_progress, speed, download_progress, subtitle_position, level;
+  int prompt, preview_progress, seek_step, credits, has_warning, external, play_now, tuning;
+  float prompt_progress, speed, download_progress, subtitle_position, level, download_buffer;
   int level_kind;
   double time, duration, buffered, subtitle_delay;
-  const char *title, *logo, *backdrop, *status, *aspect, *prompt_first, *prompt_second;
+  const char *title, *logo, *backdrop, *status, *aspect, *prompt_first, *prompt_second, *rating, *channel;
 } SBPlayerState;
 typedef struct {
   const char *key, *name, *subtitle, *value, *artwork, *tag, *episode;
@@ -50,7 +50,9 @@ SBPlayerSource sb_player_source(int index);
 void sb_player_pick_source(unsigned session, int index, const char *identity);
 SBPlayerMark sb_player_mark(int index);
 void sb_player_scrub(unsigned session, int phase, double time);
-size_t sb_player_preview(double time, unsigned char *bytes, size_t capacity, int *key);
+/* Offset 0 is the picture the seek lands on. Negative and positive offsets
+   request the adjacent cached keyframes. */
+size_t sb_player_preview(double time, int offset, unsigned char *bytes, size_t capacity, int *key);
 float sb_player_level(int kind);
 void sb_player_set_level(unsigned session, int kind, float level);
 void sb_player_pinch(unsigned session, int phase, float scale);

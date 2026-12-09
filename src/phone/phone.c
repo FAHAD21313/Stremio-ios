@@ -284,7 +284,11 @@ static void host_draw(void) { const PhSheet *s = sheet ? sheet : closing; sheetS
     (void)e; gfx_opacity_push(clampf(sheetA.v * 1.6f, 0, 1)); } /* (it fades in where it is, settling a little) */
   colX = px; colR = SB_W - px - cw; colPane = 0; col_begin(); sheetDrawing = 1; s->draw(sheetA.v); sheetDrawing = 0; col_end(); if (pop) gfx_opacity_pop(); }
 static int host_origin(float *x, float *y) { *x = SB_W / 2; *y = SB_H; return 1; }
+#ifdef SB_IOS
+static Screen sheetHost = { .key = host_key, .tick = host_tick, .origin = host_origin };
+#else
 static Screen sheetHost = { NULL, NULL, host_key, host_tick, host_draw, NULL, NULL, NULL, host_origin, NULL };
+#endif
 #ifdef SB_IOS
 static unsigned native_sheet_session;
 int sb_native_sheet_kind(void) { return app_overlay == &sheetHost && sheet ? sheet->native_kind : 0; }
@@ -504,12 +508,8 @@ static void glass_band_(float top, float bottom) {
 #ifdef SB_IOS
   Uint64 tqA = SDL_GetPerformanceCounter();
 #endif
-  GLuint srcTex = 0; float su0 = 0, sv0 = 1, su1 = 1, sv1 = 0; /* (what the blurs read: the copy below, or on iOS the frame itself) */
-#ifdef SB_IOS
-  { extern unsigned ios_scene_tex(int *w, int *h); int SW = 0, SH = 0; GLuint st = ios_scene_tex(&SW, &SH); /* the frame is drawn offscreen there: its band read directly, no copy (src/phone/ios/scene_ios.c) */
-    if (st && SW > 0 && SH > 0) { srcTex = st; su1 = (float)W / SW; sv0 = (float)(Y + H) / SH; sv1 = (float)Y / SH; } }
-  if (!srcTex) {
-#endif
+  GLuint srcTex;
+  float su0 = 0, sv0, su1 = 1, sv1 = 0;
   int fitHeight = grabH == H;
 #ifdef SB_IOS
   /* Settings alternates full-page and strip copies. Keep storage for the largest copy while there. */
@@ -521,9 +521,6 @@ static void glass_band_(float top, float bottom) {
   }
   glBindTexture(GL_TEXTURE_2D, grabTex); glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, Y, W, H); gfx_invalidate_state(); srcTex = grabTex;
   sv0 = (float)H / grabH;
-#ifdef SB_IOS
-  }
-#endif
   int bw = W / 4 > 4 ? W / 4 : 4, bh = H / 4 > 4 ? H / 4 : 4; /* (a quarter of the screen's pixels: smooth under the glass, no blocks) */
   for (int i = 0; i < 2; i++) { if (gb[i].fbo && (gb[i].w != bw || gb[i].h != bh)) gfx_target_free(&gb[i]); if (!gb[i].fbo && !gfx_target_create(&gb[i], bw, bh)) return; }
   gfx_target_begin(&gb[0], 0xff000000u); gfx_image(srcTex, 0, 0, SB_W, bh * SB_W / bw, 0, WHITE_A(255), su0, sv0, su1, sv1); gfx_target_end();

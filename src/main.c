@@ -88,10 +88,6 @@ static void on_crash(int sig, siginfo_t *si, void *uc) {
 #include "core/keys.h"
 #include "core/app.h"
 #include "core/app_services.h"
-#ifdef SB_IOS
-#include "phone/ios/native_bridge.h"
-#include "phone/ios/ios.h"
-#endif
 #include "core/best.h"
 #include "core/pace.h"
 #include "core/stress.h"
@@ -423,10 +419,6 @@ int main(int argc, char **argv) {
     if (inBg) { while (SDL_PollEvent(&e)) { if (e.type == SDL_APP_DIDENTERFOREGROUND || (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SHOWN || e.window.event == SDL_WINDOWEVENT_RESTORED))) inBg = 0; /* (drawn again only once its surface is back) */ else if (e.type == SDL_QUIT) app_quit(); }
       if (!inBg) { int nw = 0, nh = 0; SDL_GL_GetDrawableSize(win, &nw, &nh); if (nw > 0 && nh > 0 && (nw != dw || nh != dh)) { SDL_Event rz; memset(&rz, 0, sizeof rz); rz.type = SDL_WINDOWEVENT; rz.window.event = SDL_WINDOWEVENT_SIZE_CHANGED; rz.window.data1 = nw; rz.window.data2 = nh; SDL_PushEvent(&rz); fprintf(stderr, "[app] back in sight at %dx%d (was %dx%d): laid out again\n", nw, nh, dw, dh); } } /* (a size change while out of sight, the small window's or a turn, was dropped with the other events: the page kept the old shape) */
       if (inBg) {
-#ifdef SB_IOS
-        ios_library_update(0);
-        ios_panels_update(0);
-#endif
         app_services_pump(0);
 #ifdef SB_PHONE
         { extern int pplat_pip(void); extern void pplat_pip_sub(const char *); extern void player_sub_text(char *, size_t); static int pipWas;
@@ -442,7 +434,7 @@ int main(int argc, char **argv) {
 #if defined(SB_PHONE) && !defined(__ANDROID__)
       else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && phone_key_event(&e.key)) {} /* a hardware keyboard: the phone's shortcuts, its focus ring, the player's keys first (src/phone/phone.c) */
 #endif
-#if defined(SB_PHONE) && !defined(SB_IOS)
+#ifdef SB_PHONE
       else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_BACKSPACE) { extern void phone_backspace(void); phone_backspace(); } /* the keyboard's delete key, apart from the phone's Back */
 #endif
       else if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) { int k = plat_map_key(&e.key);
@@ -506,10 +498,7 @@ int main(int argc, char **argv) {
     Uint32 tP0 = SDL_GetTicks(); Uint32 tNet = app_services_pump(1);
     if (app_behind()) { app_tick_behind(dtReal < 0.25f ? dtReal : 0.25f); mem_guard(); if (app_behind()) SDL_WaitEventTimeout(NULL, 100); continue; } /* behind another app (#69): nothing drawn, no pictures, no pace; a key or the focus wakes it at once (and back in front: drawn at once) */
     Uint32 tI0 = SDL_GetTicks();
-#ifdef SB_IOS
-    if (!ios_panels_owns_frame())
-#endif
-      { img_frame(); img_pump(); }
+    img_frame(); img_pump();
     Uint32 tImg = SDL_GetTicks() - tI0; static double accPre; double accPreFrame = SDL_GetTicks() - tP0 + tEv; accPre += accPreFrame;
     run_script(script, frame); stress_tick();
 #ifdef SB_PHONE
@@ -560,19 +549,6 @@ int main(int argc, char **argv) {
     video_ss_tick(); /* (the TV's screen-saver request from the first menu: a few flag checks a frame) */
     { extern void crashrep_tick(void); crashrep_tick(); } /* (a waiting crash report, once the app has run a few seconds) */
     app_tick(dt); splash_tick(dt);
-#ifdef SB_IOS
-    ios_library_update(1);
-    ios_panels_update(1);
-    if (ios_panels_owns_frame()) {
-      mem_guard();
-      /* The covered SDL surface has no frame samples. UIKit owns its display cadence. */
-      accPre = 0; fpsT = SDL_GetTicks(); frames = 0;
-      ios_panels_yield();
-      frame++;
-      continue;
-    }
-    ios_frame_pace();
-#endif
     Uint32 tA = SDL_GetTicks();
     { extern uint32_t hub_frame_clear(uint32_t page, int live); int lv = player_live(); gfx_begin(hub_frame_clear(lv ? RGBA(0, 0, 0, 0) : PAGE, lv)); } /* the video plane shows through the transparent window; All channels covering it all: cleared to its own colour (its base then costs nothing) */
 #ifdef SB_MAC
@@ -592,9 +568,7 @@ int main(int argc, char **argv) {
 #else
       app_draw();
 #endif
-#ifndef SB_IOS
       splash_draw();
-#endif
       app_clock_top();
 #ifndef SB_PHONE
       castlink_draw();
