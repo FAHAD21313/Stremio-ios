@@ -23,6 +23,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#ifdef SB_IOS
+#include "phone/ios/native_profiles.h"
+static unsigned editor_session, pin_failures;
+#endif
 
 enum { M_PICK, M_PIN, M_EDIT };
 enum { PIN_CHOOSE, PIN_EDIT, PIN_SET, PIN_THEN }; /* PIN_THEN: a locked profile's code, then an action (Log out with main locked) */
@@ -46,6 +50,12 @@ static int cps(const char *s) { int n = 0; for (; *s; s++) if (((unsigned char)*
 static void set_mode(int m) { if (W.editing) { W.editing = 0; phone_keyboard(0); } W.mode = m; tween_set(&W.modeK, 0); tween_to(&W.modeK, 1, 0.32f, EASE_OUT); }
 static void open_page(int mode, int from) {
   if (player_open()) return; if (ph_sheet_on()) ph_sheet_close();
+#ifdef SB_IOS
+  ++editor_session;
+  W.edFrom = 0;
+  pin_failures = 0;
+  pinThen = NULL;
+#endif
   if (!W.open) { tween_set(&W.in, 0); tween_to(&W.in, 1, 0.38f, EASE_OUT); }
   W.open = 1; W.closing = 0; W.from = from; W.quick = 0; W.outHide = 0; W.chosen[0] = 0; W.holdId[0] = 0; set_mode(mode); app_overlay = &page; }
 static void close_page(void) { if (!W.open || W.closing) return; if (W.editing) { W.editing = 0; phone_keyboard(0); } W.closing = 1; tween_to(&W.in, 0, 0.3f, EASE_CSS_EASE); }
@@ -65,13 +75,18 @@ static void edit_open(const char *id) {
     for (int s = 0; s < FACE_STARTERS; s++) { int used = 0; for (int i = 0; i < profiles_count(); i++) if (face_kind(profiles_at(i)->seed) == face_kind(face_starters[s])) used = 1; if (!used) { W.seed = face_starters[s]; break; } }
     for (int c = 0; c < FACE_PALETTES; c++) { int pc = (c * 7) % FACE_PALETTES, used = 0; for (int i = 0; i < profiles_count(); i++) if (profiles_at(i)->pal == pc) used = 1; if (!used) { W.pal = pc; break; } } }
   W.ed.s = W.name; W.ed.cap = sizeof W.name; W.ed.kind = TED_NAME; W.ed.maxCh = PROF_NAME_MAX; ted_reset(&W.ed); set_mode(M_EDIT);
-  if (W.isNew) { W.editing = 1; phone_keyboard(1); } }
+  #ifndef SB_IOS
+  if (W.isNew) { W.editing = 1; phone_keyboard(1); }
+  #endif
+}
+#ifndef SB_IOS
 static void tile_act(int i, int b) { (void)b;
   if (W.chosen[0] || W.holdUsed) { W.holdUsed = 0; return; }
   if (i >= profiles_count()) { edit_open(NULL); return; } /* the + */
   const Profile *p = profiles_at(i); if (!p) return;
   if (profiles_locked(p->id) && strcmp(p->id, profiles_active())) { pin_open(p->id, PIN_CHOOSE); return; } /* (the one in use is chosen again without its code) */
   float cx, cy, d; extern void ph_whos_tile(int i, float *cx, float *cy, float *d); ph_whos_tile(i, &cx, &cy, &d); choose(p->id, cx, cy, d); }
+#endif
 static void hold_edit(const char *id) { pplat_haptic_k(HK_POP, 0.7f); if (profiles_locked(id)) pin_open(id, PIN_EDIT); else edit_open(id); }
 
 /* ---- the code ---- */
@@ -83,7 +98,11 @@ static void pin_key(int k, int b) { (void)b;
   if (profiles_check_pin(W.pinId, W.dig)) { profiles_pin_right(); W.nd = 0; W.dig[0] = 0;
     if (W.pinFor == PIN_THEN) { void (*f)(void) = pinThen; pinThen = NULL; close_page(); if (f) f(); return; }
     if (W.pinFor == PIN_CHOOSE) { set_mode(M_PICK); choose(W.pinId, SB_W / 2, INS_T + 300, 200); } else edit_open(W.pinId); return; }
-  profiles_pin_wrong(); W.shakeAt = app_now(); W.nd = 0; W.dig[0] = 0; pplat_haptic_k(HK_POP, 1); }
+  profiles_pin_wrong(); W.shakeAt = app_now(); W.nd = 0; W.dig[0] = 0; pplat_haptic_k(HK_POP, 1);
+#ifdef SB_IOS
+  ++pin_failures;
+#endif
+}
 
 /* ---- the editor ---- */
 static void ed_save_name(void) {
@@ -92,13 +111,17 @@ static void ed_save_name(void) {
   if (W.isNew) { char id[12]; if (profiles_add(s, W.seed, W.pal, id, sizeof id)) { snprintf(W.edId, sizeof W.edId, "%s", id); W.isNew = 0; fprintf(stderr, "[whos] added %s\n", id); } }
   else { const Profile *p = profiles_get(W.edId); char cur[64] = ""; if (p) profiles_short(p->name, cur, sizeof cur); if (strcmp(cur, s)) profiles_rename(W.edId, s); } }
 static void ed_back(int a, int b) { (void)a; (void)b; ed_save_name(); if (W.edFrom) { close_page(); return; } set_mode(M_PICK); }
+#ifndef SB_IOS
 static void ed_field(int a, int b) { (void)a; (void)b; W.editing = 1; phone_keyboard(1); }
+#endif
 static void ed_face(int g, int b) { (void)b; W.seed = face_starters[g]; if (!W.isNew) profiles_set_face(W.edId, W.seed, W.pal); pplat_haptic_k(HK_TICK, 0.5f); }
 static void ed_pal(int g, int b) { (void)b; W.pal = g; if (!W.isNew) profiles_set_face(W.edId, W.seed, W.pal); pplat_haptic_k(HK_TICK, 0.5f); }
 static void ed_lock(int a, int b) { (void)a; (void)b; if (W.isNew) { ed_save_name(); if (W.isNew) return; }
   if (profiles_locked(W.edId)) { profiles_set_pin(W.edId, NULL); pplat_haptic_k(HK_TICK, 0.6f); } else pin_open(W.edId, PIN_SET); }
-static void ed_del_down(int a, int b) { (void)a; (void)b; } /* (only a hold deletes: see the draw) */
+static void back_act(int a, int b) { (void)a; (void)b; if (W.mode == M_PIN && W.quick) { close_page(); return; } if (W.mode == M_PIN) { set_mode(W.pinFor == PIN_SET ? M_EDIT : M_PICK); return; } if (W.mode == M_EDIT) { ed_back(0, 0); return; } close_page(); }
 
+#ifndef SB_IOS
+static void ed_del_down(int a, int b) { (void)a; (void)b; } /* (only a hold deletes: see the draw) */
 /* ---- drawing ---- */
 static void backdrop(float a, unsigned seed, int pal) {
   uint32_t gt = face_glow(seed, pal); static float cr = -1, cg, cb; float tr = (gt >> 16) & 255, tg = (gt >> 8) & 255, tb = gt & 255; /* (the page's colour glides to a new face's or colour's, never jumps) */
@@ -108,7 +131,6 @@ static void backdrop(float a, unsigned seed, int pal) {
   { float R = SB_W * 0.8f; gfx_alpha_tex(gfx_radial_tex(), SB_W * 0.85f - R, SB_H * 0.82f - R, 2 * R, 2 * R, col_alpha(g | 0xff000000u, 0.18f * a)); } }
 static void round_btn(float cx, float cy, const char *ic, HitFn act, int a) { float r = 40, pk = press_k(cx - r, cy - r, 2 * r, 2 * r), sc = 1 - 0.08f * pk;
   gfx_scale_push(sc, sc, cx, cy); gfx_circle(cx, cy, r, WHITE_A(22)); icon_draw(ic, cx - 18, cy - 18, 36, WHITE_A(230)); gfx_scale_pop(); hit_act(cx - r - 8, cy - r - 8, 2 * r + 16, 2 * r + 16, act, a, 0); }
-static void back_act(int a, int b) { (void)a; (void)b; if (W.mode == M_PIN && W.quick) { close_page(); return; } if (W.mode == M_PIN) { set_mode(W.pinFor == PIN_SET ? M_EDIT : M_PICK); return; } if (W.mode == M_EDIT) { ed_back(0, 0); return; } close_page(); }
 
 /* the faces: two to a row upright; sideways (a tablet too) all in one row; a last one alone in the middle */
 /* a tablet: all in one row in the middle, bigger (iPadOS's own pickers), upright too */
@@ -224,7 +246,7 @@ static void draw_edit_card(void) { static float edH = 1000; float cw = fminf(860
   gfx_shadow(cx, cy + 16, cw, ch, 44, 50, BLACK_A(130)); gfx_rrect(cx, cy, cw, ch, 44, RGBA(26, 22, 34, 235)); gfx_ring(cx, cy, cw, ch, 44, 1, WHITE_A(26));
   float sT = INS_T, sB = INS_B; INS_T = cy - 20; INS_B = SB_H - (cy + ch); gfx_clip_push(cx, cy, cw, ch); phone_pane_push(cx, cw); draw_edit(1); phone_pane_pop(); gfx_clip_pop(); INS_T = sT; INS_B = sB;
   edH = edEnd - cy + 30; hit_shield(0, 0, SB_W, cy); hit_shield(0, cy + ch, SB_W, SB_H - cy - ch); } /* (what scrolls out of the card takes no finger) */
-static void p_draw(void) {
+static void profile_page_draw(void) {
   float a = W.in.v; if (!W.open || a <= 0.001f) return; /* (gone, or not yet in: nothing drawn, nothing caught; the app draws a closed page each frame for its leaving motion) */
   const Profile *fp = W.mode == M_EDIT ? NULL : profiles_get(W.mode == M_PIN ? W.pinId : profiles_active());
   backdrop(a, fp ? fp->seed : W.seed, fp ? fp->pal : W.pal); hit_shield(0, 0, SB_W, SB_H); /* (first: what the page draws lies over it) */
@@ -247,15 +269,28 @@ static void p_draw(void) {
   if (W.chosen[0] && W.mode == M_PICK) { const Profile *p = profiles_get(W.chosen); float t = fminf(1, (float)(app_now() - W.chooseAt) / 0.32f), e = 1 - powf(1 - t, 3); /* the chosen face, straight to its place on the bar, quick, whole (never fading with the page); the bar's own face is under it there */
     extern void ph_bar_face(float *x, float *y, float *d); float bx, by, bd; ph_bar_face(&bx, &by, &bd);
     if (p) face_draw(p->seed, p->pal, W.cx0 + (bx - W.cx0) * e, W.cy0 + (by - W.cy0) * e, W.d0 + (bd - W.d0) * e, NULL, 1); } }
-static void p_tick(float dt) { tween_tick(&W.in, dt); tween_tick(&W.modeK, dt); if (W.closing && W.in.v <= 0.001f) finish(); }
+#endif
+static void p_tick(float dt) {
+#ifdef SB_IOS
+  if (W.open && W.chosen[0] && !profiles_switching() && !W.closing) close_page();
+#endif
+  tween_tick(&W.in, dt); tween_tick(&W.modeK, dt); if (W.closing && W.in.v <= 0.001f) finish();
+}
 static int p_key(int k) {
+#ifndef SB_IOS
   if (W.mode == M_EDIT && W.editing) { if (k == K_BACK) { if (W.name[0]) ted_backspace(&W.ed); else { W.editing = 0; phone_keyboard(0); } return 1; } if (k == K_OK) { W.editing = 0; phone_keyboard(0); ed_save_name(); return 1; } if (ted_key(&W.ed, k)) return 1; return 1; }
+#endif
   if (k == K_BACK) { if (W.mode == M_PICK && !W.from) return 1; back_act(0, 0); return 1; } /* (at the start a face is chosen: Back does not slip past it) */
   return 1; }
+#ifndef SB_IOS
 static void p_text(const char *u) { if (W.mode != M_EDIT || !W.editing) return;
   for (const char *p = u; *p; ) { int l = 1; unsigned char c = (unsigned char)*p; if (c >= 0xf0) l = 4; else if (c >= 0xe0) l = 3; else if (c >= 0xc0) l = 2; if (c < 0x20) { p++; continue; }
     if (cps(W.name) >= PROF_NAME_MAX) break; char one[8]; memcpy(one, p, (size_t)l); one[l] = 0; ted_insert(&W.ed, one); p += l; } }
-static Screen page = { .key = p_key, .tick = p_tick, .draw = p_draw, .text = p_text };
+static Screen page = { .key = p_key, .tick = p_tick, .draw = profile_page_draw, .text = p_text };
+#else
+static Screen page = { .key = p_key, .tick = p_tick };
+#include "s_whos_native.inc"
+#endif
 
 /* ---- whos.h ---- */
 void whos_person_refresh(void) {

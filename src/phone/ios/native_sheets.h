@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include "native_panels.h"
 
-enum { SB_SHEET_STREAMS = 1, SB_SHEET_CHOICES, SB_SHEET_WHATS_NEW, SB_SHEET_SUPPORT, SB_SHEET_CRASH };
+enum { SB_SHEET_STREAMS = 1, SB_SHEET_CHOICES, SB_SHEET_WHATS_NEW, SB_SHEET_SUPPORT, SB_SHEET_CRASH, SB_SHEET_EPISODES };
 enum { SB_STREAM_PLAY, SB_STREAM_EXTERNAL, SB_STREAM_DOWNLOAD };
 
 typedef struct {
@@ -41,5 +41,21 @@ int sb_streams_native_link(unsigned session, int index, char *link, size_t capac
 void sb_streams_native_copied(void);
 void sb_streams_native_watched(unsigned session);
 void sb_streams_native_cast(unsigned session);
+
+enum { SB_EPISODE_SEASON, SB_EPISODE_TOGGLE, SB_EPISODE_ALL, SB_EPISODE_UNWATCHED, SB_EPISODE_CLEAR, SB_EPISODE_START };
+typedef struct {
+  const char *title, *backdrop, *logo;
+  int ready, season, seasons, count, available, picked, total, unwatched_option, mode, auto_pick, busy, found, finding;
+} SBEpisodeDownloadState;
+typedef struct {
+  const char *title, *artwork;
+  int index, season, episode, picked, watched, state;
+  float progress;
+} SBEpisodeDownloadRow;
+typedef void (*SBEpisodeDownloadEmit)(void *, const SBEpisodeDownloadRow *);
+SBEpisodeDownloadState sb_episode_download_state(unsigned session);
+int sb_episode_download_season(unsigned session, int index, int *picked);
+void sb_episode_download_rows(unsigned session, SBEpisodeDownloadEmit emit, void *context);
+void sb_episode_download_action(unsigned session, int action, int index);
 
 #endif

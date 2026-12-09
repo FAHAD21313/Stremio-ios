@@ -469,7 +469,8 @@ static void ep_build(void) {
   memset(E.pick, 0, sizeof E.pick); E.cur = 0;
   for (int i = 0; i < E.n; i++) if (E.pre[0] && !strcmp(E.ep[i].id, E.pre)) { E.pick[i] = 1; for (int q = 0; q < E.ns; q++) if (E.sn[q] == E.ep[i].s) E.cur = q; }
   for (int i = 0; i < EPMAX; i++) tween_set(&E.tick[i], E.pick[i]); E.ready = 1; E.readyAt = app_now(); }
-static void on_ep_meta(cJSON *m, void *ud) { (void)m; (void)ud; ep_build(); }
+static unsigned episode_request;
+static void on_ep_meta(cJSON *m, void *ud) { if (m && (unsigned)(uintptr_t)ud == episode_request && !E.ready) ep_build(); }
 static int ep_free(int i) { return ph_dl_state(E.it.id, E.ep[i].id, NULL) < 0; }
 static void ep_toggle(int i, int b) { (void)b; if (E.busy || i < 0 || i >= E.n || !ep_free(i)) return; E.pick[i] = !E.pick[i]; extern void pplat_haptic(void); pplat_haptic(); }
 static void ep_season(int q, int b) { (void)b; if (q == E.cur) return; E.cur = q; E.v.pos = 0; E.v.vel = 0; }
@@ -483,6 +484,7 @@ static void ep_go(int a, int b) { (void)a; (void)b; if (E.busy) return; const ch
   if (n == 1 && !ph_dl_auto()) { ph_sheet_close(); ph_streams_download(&E.it, v[0], e[0]); return; } /* one, downloads not choosing themselves: its streams */
   char g[64]; char sn[12]; snprintf(sn, sizeof sn, "%d", s1); if (mixed) snprintf(g, sizeof g, "%s", T("Episodes")); else snprintf(g, sizeof g, "%s", T1("Season {n}", "n", sn));
   ph_sheet_close(); if (n > 1 && !ph_dl_auto()) toast(T("Best stream for each: download one at a time to choose"), 3200, NULL); ph_download_group(&E.it, v, e, n, n > 1 ? g : ""); } /* to Downloads at once: their streams are found there */
+#ifndef SB_IOS
 static void epd_draw(float a) { ph_fly_ready(&E.it);
   if (!E.ready) ep_build(); float cw = SB_W - 2 * PAD;
   if (E.busy) { int fin = 0; ph_dl_choosing(NULL, NULL, &fin); if (fin) { E.busy = 0; ph_sheet_close(); return; } }
@@ -570,11 +572,76 @@ static void epd_draw(float a) { ph_fly_ready(&E.it);
     gfx_scale_pop(); if (total) hit_act(PAD, by, bw, bh, ep_go, 0, 0); }
   gfx_ring(12, y, SB_W - 24, cardH, 44, 1.2f, WHITE_A(22)); /* its outline, one line all round, over everything */
 }
+#endif
 /* it takes the show's own colours while it is up (the page it came from gets its own back) */
 static void epd_gone(void) { if (SCR != SCR_DETAIL) accent_scope(NULL, NULL, NULL); }
+#ifdef SB_IOS
+static const PhSheet epdSheet = { .gone = epd_gone, .native_kind = SB_SHEET_EPISODES };
+
+static int episode_session(unsigned session) {
+  return sb_native_sheet_kind() == SB_SHEET_EPISODES && session == sb_native_sheet_session();
+}
+
+SBEpisodeDownloadState sb_episode_download_state(unsigned session) {
+  if (!episode_session(session)) return (SBEpisodeDownloadState){0};
+  if (!E.ready) ep_build();
+  SBEpisodeDownloadState state = { .title = E.it.name, .backdrop = E.bg, .logo = E.logo, .ready = E.ready,
+    .season = E.cur, .seasons = E.ns, .auto_pick = ph_dl_auto(), .busy = E.busy, .mode = ep_mode() };
+  int watched = 0;
+  for (int i = 0; i < E.n; ++i) {
+    state.total += E.pick[i];
+    if (E.ep[i].s != E.sn[E.cur]) continue;
+    ++state.count;
+    watched += E.ep[i].watched;
+    state.available += ep_free(i);
+    state.picked += E.pick[i];
+  }
+  state.unwatched_option = watched && watched < state.count;
+  if (E.busy) {
+    int finished = 0;
+    ph_dl_choosing(&state.found, &state.finding, &finished);
+    if (finished) { E.busy = 0; ph_sheet_close(); }
+  }
+  return state;
+}
+
+int sb_episode_download_season(unsigned session, int index, int *picked) {
+  if (picked) *picked = 0;
+  if (!episode_session(session) || index < 0 || index >= E.ns) return 0;
+  int season = E.sn[index];
+  if (picked) for (int i = 0; i < E.n; ++i) if (E.ep[i].s == season) *picked += E.pick[i];
+  return season;
+}
+
+void sb_episode_download_rows(unsigned session, SBEpisodeDownloadEmit emit, void *context) {
+  if (!emit || !episode_session(session) || !E.ready || !E.ns) return;
+  int season = E.sn[E.cur];
+  for (int i = 0; i < E.n; ++i) {
+    if (E.ep[i].s != season) continue;
+    SBEpisodeDownloadRow row = { .title = E.ep[i].nm, .artwork = E.ep[i].thumb[0] ? E.ep[i].thumb : E.bg,
+      .index = i, .season = season, .episode = E.ep[i].e, .picked = E.pick[i], .watched = E.ep[i].watched };
+    row.state = ph_dl_state(E.it.id, E.ep[i].id, &row.progress);
+    emit(context, &row);
+  }
+}
+
+void sb_episode_download_action(unsigned session, int action, int index) {
+  if (!episode_session(session) || !E.ready) return;
+  switch (action) {
+    case SB_EPISODE_SEASON: if (index >= 0 && index < E.ns) ep_season(index, 0); break;
+    case SB_EPISODE_TOGGLE: ep_toggle(index, 0); break;
+    case SB_EPISODE_ALL: ep_help(0, 0); break;
+    case SB_EPISODE_UNWATCHED: ep_help(1, 0); break;
+    case SB_EPISODE_CLEAR: ep_help(2, 0); break;
+    case SB_EPISODE_START: ep_go(0, 0); break;
+  }
+}
+#else
 static const PhSheet epdSheet = { epd_draw, NULL, epd_gone };
+#endif
 void ph_episodes_download(const Item *it, const char *preselect) { memset(&E, 0, sizeof E); E.it = *it; snprintf(E.pre, sizeof E.pre, "%s", preselect ? preselect : ""); { char pb[600]; accent_scope(it->id, sb_poster_of(it, pb, sizeof pb), it->logo); }
-  if (!sb_meta_cached(it->type, it->id)) sb_meta(it->type, it->id, on_ep_meta, NULL); ph_sheet_open(&epdSheet); }
+  ++episode_request;
+  if (!sb_meta_cached(it->type, it->id)) sb_meta(it->type, it->id, on_ep_meta, (void *)(uintptr_t)episode_request); ph_sheet_open(&epdSheet); }
 
 /* a card that went away (ui.c): now what it went for */
 void ph_leave_done(const Item *itp, int act) { Item it = *itp;
