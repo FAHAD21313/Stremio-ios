@@ -13,7 +13,8 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     private let tray = NativeCastTray(frame: .zero)
     private let notice = NativePageNotice()
     private let selection = UIStackView()
-    private let tools = UIStackView()
+    private let tools = UIView()
+    private let heading = UILabel()
     private let tip = UIStackView()
     private let empty = UILabel()
     private let room = UIButton(type: .system)
@@ -39,11 +40,24 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = ReferenceAppearance.page
         view.overrideUserInterfaceStyle = .dark
         chrome.select(2)
-        chrome.title.text = panelText("Downloads")
+        chrome.title.isHidden = true
+        heading.text = panelText("Downloads")
+        heading.textColor = ReferenceAppearance.text
+        heading.textAlignment = .center
+        heading.font = ReferenceAppearance.font(33, weight: 900, textStyle: .largeTitle)
+        heading.adjustsFontSizeToFitWidth = true
+        heading.minimumScaleFactor = 0.65
+        heading.accessibilityTraits = .header
         let settings = panelButton("slider.horizontal.3", label: panelText("Downloads")) { sb_downloads_settings() }
+        settings.configuration?.image = ReferenceAppearance.icon("ph_sliders", size: 26)
+        settings.configuration?.background.backgroundColor = ReferenceAppearance.tint(0xffffff, alpha: 0.055)
+        settings.configuration?.background.strokeColor = ReferenceAppearance.tint(0xffffff, alpha: 0.13)
+        settings.configuration?.background.strokeWidth = 0.75
+        settings.configuration?.cornerStyle = .capsule
+        settings.configuration?.baseForegroundColor = ReferenceAppearance.text
         let gotIt = panelButton("checkmark", label: panelText("Got it")) { [weak self] in
             sb_downloads_tip_seen(0)
             self?.updateControls()
@@ -70,9 +84,21 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             guard let self else { return }
             self.setSelecting(!self.selecting)
         }, for: .touchUpInside)
-        tools.spacing = 10
-        tools.alignment = .center
-        for button in [selectButton, room, settings] { tools.addArrangedSubview(button) }
+        for child in [selectButton, heading, settings] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            tools.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            selectButton.leadingAnchor.constraint(equalTo: tools.leadingAnchor, constant: 8),
+            selectButton.centerYAnchor.constraint(equalTo: tools.centerYAnchor),
+            settings.trailingAnchor.constraint(equalTo: tools.trailingAnchor, constant: -8),
+            settings.centerYAnchor.constraint(equalTo: tools.centerYAnchor),
+            heading.centerXAnchor.constraint(equalTo: tools.centerXAnchor),
+            heading.centerYAnchor.constraint(equalTo: tools.centerYAnchor),
+            heading.leadingAnchor.constraint(greaterThanOrEqualTo: selectButton.trailingAnchor, constant: 6),
+            heading.trailingAnchor.constraint(lessThanOrEqualTo: settings.leadingAnchor, constant: -6),
+            tools.heightAnchor.constraint(greaterThanOrEqualTo: heading.heightAnchor)
+        ])
 
         selectAll.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -106,7 +132,11 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         list.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(hold(_:))))
         setUpDataSource()
 
-        let head = UIStackView(arrangedSubviews: [chrome.header, tools, tip])
+        let roomLine = UIStackView(arrangedSubviews: [room])
+        roomLine.axis = .vertical
+        roomLine.alignment = .center
+        let head = UIStackView(arrangedSubviews: [chrome.header, tools, roomLine, tip])
+        head.setCustomSpacing(12, after: chrome.header)
         let footer = UIStackView(arrangedSubviews: [selection, tray, chrome.tabs])
         for stack in [head, footer] {
             stack.axis = .vertical
@@ -123,8 +153,8 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         footerWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             head.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
-            head.leadingAnchor.constraint(equalTo: list.leadingAnchor),
-            head.trailingAnchor.constraint(equalTo: list.trailingAnchor),
+            head.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
+            head.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
             tools.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             list.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 5),
             list.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -5),
@@ -211,7 +241,11 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         room.isHidden = !hasRows
         selectButton.isHidden = !hasRows
         selection.isHidden = !selecting
-        selectButton.setTitle(panelText(selecting ? "Done" : "Select"), for: .normal)
+        let text = panelText(selecting ? "Done" : "Select")
+        if selectButton.configuration?.title != text {
+            let unit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+            selectButton.configuration = ReferenceAppearance.pill(text, selected: selecting, unit: unit)
+        }
         selectAll.setTitle(panelText(!order.isEmpty && picked.count == order.count ? "Select none" : "Select all"), for: .normal)
         deleteButton.setTitle(picked.isEmpty ? panelText("Delete") : panelCountedText("Delete {n}", ("n", picked.count)), for: .normal)
         deleteButton.isEnabled = !picked.isEmpty && !deleting
@@ -247,7 +281,10 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         var parts = [panelCountedText("{n} downloads", ("n", order.count)), DownloadProgress.bytes(bytes)]
         if let freeSpace { parts.append("\(DownloadProgress.bytes(freeSpace)) \(panelText("free"))") }
         let text = parts.joined(separator: " · ")
-        if room.title(for: .normal) != text { room.setTitle(text, for: .normal) }
+        if room.configuration?.title != text {
+            let unit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+            room.configuration = ReferenceAppearance.pill(text, unit: unit, icon: ReferenceAppearance.icon("ph_down", size: 19))
+        }
     }
 
     private func makeLayout() -> UICollectionViewLayout {
@@ -373,9 +410,10 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         let ids = members(of: row)
         guard let id = ids.first, let entry = entries[id] else { return }
         var content = UIListContentConfiguration.subtitleCell()
-        content.textProperties.font = .preferredFont(forTextStyle: .headline)
+        let unit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        content.textProperties.font = ReferenceAppearance.font(25 * unit, weight: 700, textStyle: .headline)
         content.textProperties.numberOfLines = 0
-        content.secondaryTextProperties.font = .preferredFont(forTextStyle: .footnote)
+        content.secondaryTextProperties.font = ReferenceAppearance.font(20 * unit, weight: 600, textStyle: .footnote)
         content.secondaryTextProperties.color = .secondaryLabel
         content.secondaryTextProperties.numberOfLines = 0
         content.imageProperties.maximumSize = CGSize(width: 48, height: 68)
@@ -454,6 +492,13 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             content.image = UIImage(systemName: "film")
             content.imageProperties.reservedLayoutSize = CGSize(width: 48, height: 68)
         }
+        var background = UIBackgroundConfiguration.clear()
+        background.cornerRadius = 22 * unit
+        background.backgroundColor = ReferenceAppearance.tint(0xffffff, alpha: 0.038)
+        background.backgroundInsets = NSDirectionalEdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0)
+        background.strokeColor = ReferenceAppearance.tint(0xffffff, alpha: 0.08)
+        background.strokeWidth = 0.65
+        cell.backgroundConfiguration = background
         cell.show(poster, in: content, using: artwork)
         cell.showProgress(progress.fraction)
         var accessories: [UICellAccessory] = []
@@ -484,7 +529,14 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     }
 
     private func actionButton(_ symbol: String, _ label: String, for id: DownloadID, action: Int32) -> UIButton {
-        panelButton(symbol, label: panelText(label)) { [weak self] in self?.perform(id, action: action) }
+        let button = panelButton(symbol, label: panelText(label)) { [weak self] in self?.perform(id, action: action) }
+        let icons = ["play.fill": "p_play", "pause.fill": "p_pause", "arrow.down": "ph_down", "airplay.video": "ph_cast"]
+        if let icon = icons[symbol] { button.configuration?.image = ReferenceAppearance.icon(icon, size: 23) }
+        let primary = action == Int32(SB_DL_OPEN)
+        button.configuration?.cornerStyle = .capsule
+        button.configuration?.background.backgroundColor = primary ? ReferenceAppearance.text : ReferenceAppearance.tint(0xffffff, alpha: 0.08)
+        button.configuration?.baseForegroundColor = primary ? ReferenceAppearance.page : ReferenceAppearance.text
+        return button
     }
 
     @objc private func hold(_ gesture: UILongPressGestureRecognizer) {

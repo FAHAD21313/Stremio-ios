@@ -20,7 +20,8 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
     override func viewDidLoad() {
         super.viewDidLoad()
         view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(red: 15 / 255, green: 12 / 255, blue: 24 / 255, alpha: 1)
+        view.backgroundColor = ReferenceAppearance.page
+        chrome.title.isHidden = true
         table.backgroundColor = .clear
         table.alwaysBounceVertical = true
         table.contentInsetAdjustmentBehavior = .never
@@ -73,6 +74,7 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
     private func fitHeader() {
         let width = table.bounds.width
         guard width > 0 else { return }
+        header.prepareLayout(width: width, height: view.bounds.height, navigationTop: table.frame.minY)
         let height = header.systemLayoutSizeFitting(CGSize(width: width, height: 0),
             withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height.rounded(.up)
         let size = CGSize(width: width, height: height)
@@ -109,7 +111,6 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
             jumpToReviews = false
             restoreOffset = CGFloat(state.scroll_offset)
         }
-        chrome.title.text = panelString(state.title)
         view.tintColor = NativeStyle.color(sb_library_accent())
         let time = state.minutes_left.isFinite ? Int(max(1, min(state.minutes_left, 99999))) : 1
         let left = time >= 60 ? "\(time / 60)h\(String(format: "%02d", time % 60))" : panelCountedText("{m} min left", ("m", time))

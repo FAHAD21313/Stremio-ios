@@ -47,7 +47,7 @@ private struct PlayerView: View {
                     loadingArtwork(width: geometry.size.width, height: geometry.size.height)
                 }
                 if state.controls && state.panel == 0 && !state.locked {
-                    chrome(width: geometry.size.width)
+                    chrome(in: geometry.size)
                         .transition(.opacity)
                 } else if state.showLock {
                     HStack {
@@ -125,34 +125,38 @@ private struct PlayerView: View {
         .accessibilityAction(.escape) { model.action(SB_PLAYER_BACK) }
     }
 
-    private func chrome(width: CGFloat) -> some View {
-        VStack(spacing: 8) {
-            header(width: width)
-            Spacer(minLength: 0)
-            if state.playing {
-                transport
+    private func chrome(in size: CGSize) -> some View {
+        let unit = ReferenceAppearance.pointsPerUnit(width: size.width)
+        return ZStack {
+            VStack(spacing: 5) {
+                header(width: size.width, unit: unit)
                 Spacer(minLength: 0)
-                prompts
+                if state.playing { prompts }
+                if state.playing || state.failed { footer(unit: unit, wide: size.width > 640) }
             }
-            if state.playing || state.failed { footer }
+            .padding(.horizontal, max(16, 40 * unit))
+            .padding(.vertical, max(8, 22 * unit))
+            if state.playing && model.scrubTime == nil {
+                transport(unit: unit, availableWidth: size.width)
+                    .position(x: size.width / 2, y: size.height / 2 - 20 * unit)
+            }
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
         .background {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.black.opacity(0.82), .clear], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.black.opacity(0.76), .clear], startPoint: .top, endPoint: .bottom)
                 Spacer(minLength: 0)
-                LinearGradient(colors: [.clear, .black.opacity(0.88)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
             }
             .ignoresSafeArea().allowsHitTesting(false)
         }
     }
 
-    private func header(width: CGFloat) -> some View {
+    private func header(width: CGFloat, unit: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 6) {
                 playerIcon("chevron.backward", "Back") { model.action(SB_PLAYER_BACK) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(state.title).font(.headline).lineLimit(1)
+                    Text(state.title).font(Font(ReferenceAppearance.font(36 * unit, weight: 800, textStyle: .headline))).lineLimit(1)
                     HStack(spacing: 5) {
                         if !state.facts.isEmpty { Text(state.facts).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
                         if !state.rating.isEmpty {
@@ -165,7 +169,7 @@ private struct PlayerView: View {
                 if state.airplay { PlayerAirPlay().frame(width: 44, height: 44) }
                 if state.filmWindow { playerIcon("macwindow.badge.plus", "Open in new window") { model.action(SB_PLAYER_WINDOW) } }
                 downloadButton
-                playerIcon(state.cast == 3 ? "tv.fill" : "tv", "Cast to TV") { model.action(SB_PLAYER_CAST) }
+                playerIcon(state.cast == 3 ? "tv.fill" : "tv", "Cast to TV", reference: state.cast == 3 ? "ph_cast_on" : "ph_cast") { model.action(SB_PLAYER_CAST) }
                 if state.playing { playerIcon("lock", "Lock") { model.action(SB_PLAYER_LOCK) } }
             }
             if !state.warning.isEmpty {
@@ -217,62 +221,107 @@ private struct PlayerView: View {
         .padding(10).background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private var transport: some View {
-        HStack(spacing: 20) {
+    private func transport(unit: CGFloat, availableWidth: CGFloat) -> some View {
+        let center = max(54, 172 * unit)
+        let side = max(44, 128 * unit)
+        let gap = min(290 * unit, availableWidth * 0.34)
+        let spacing = max(12, gap - (center + side) / 2)
+        return HStack(spacing: spacing) {
             if state.channels {
-                playerIcon("chevron.left", "Previous channel") { model.action(SB_PLAYER_ZAP, -1) }
+                playerIcon("chevron.left", "Previous channel", size: side, reference: "p_next", flipped: true) {
+                    model.action(SB_PLAYER_ZAP, -1)
+                }
             } else if !state.live {
-                playerIcon("gobackward", "Back", value: "\(state.seekStep) s") { model.action(SB_PLAYER_JUMP, -1) }
+                playerIcon("gobackward", "Back", value: "\(state.seekStep) s", size: side,
+                           reference: "p_rw", centerText: "\(state.seekStep)") {
+                    model.action(SB_PLAYER_JUMP, -1)
+                }
             }
-            playerIcon(state.paused ? "play.fill" : "pause.fill", state.paused ? "Play" : "Pause", size: 56) {
+            playerIcon(state.paused ? "play.fill" : "pause.fill", state.paused ? "Play" : "Pause", size: center,
+                       reference: state.paused ? "p_play" : "p_pause") {
                 model.action(SB_PLAYER_PLAY)
             }
             if state.channels {
-                playerIcon("chevron.right", "Next channel") { model.action(SB_PLAYER_ZAP, 1) }
+                playerIcon("chevron.right", "Next channel", size: side, reference: "p_next") {
+                    model.action(SB_PLAYER_ZAP, 1)
+                }
             } else if !state.live {
-                playerIcon("goforward", "Forward", value: "\(state.seekStep) s") { model.action(SB_PLAYER_JUMP, 1) }
+                playerIcon("goforward", "Forward", value: "\(state.seekStep) s", size: side,
+                           reference: "p_ff", centerText: "\(state.seekStep)") {
+                    model.action(SB_PLAYER_JUMP, 1)
+                }
             }
         }
     }
 
-    private var footer: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+    private func footer(unit: CGFloat, wide: Bool) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
             if state.playing {
                 if state.live {
                     HStack {
-                        Capsule().fill(.red).frame(height: 3)
-                        Text(panelText("LIVE")).foregroundStyle(.red).font(.caption.weight(.bold))
+                        Capsule().fill(Color(red: 1, green: 0.30, blue: 0.30)).frame(height: 10 * unit)
+                        Text(panelText("LIVE")).foregroundStyle(.red)
+                            .font(Font(ReferenceAppearance.font(26 * unit, weight: 800, textStyle: .caption1)))
                     }
                 } else if state.duration > 0 {
-                    PlayerTimeline(model: model, state: state, selection: model.scrubTime)
+                    PlayerTimeline(model: model, state: state, selection: model.scrubTime, unit: unit)
                 }
             }
-            if !state.specs.isEmpty {
-                Text(state.specs).font(.caption2).lineLimit(1).foregroundStyle(.secondary).allowsHitTesting(false)
+            if wide {
+                HStack {
+                    playbackSpecs(unit: unit)
+                    Spacer(minLength: 14)
+                    footerControls(unit: unit)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                }
+            } else {
+                playbackSpecs(unit: unit)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    footerControls(unit: unit)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    if state.channels { playerIcon("tv", "Channels") { model.action(SB_PLAYER_PANEL, 9) } }
-                    if state.next { playerIcon("forward.end.fill", "Next episode") { model.action(SB_PLAYER_NEXT) } }
-                    if state.episodes { playerIcon("rectangle.stack", "Episodes") { model.action(SB_PLAYER_PANEL, 1) } }
-                    if state.playing { playerIcon("captions.bubble", "Audio & subtitles") { model.action(SB_PLAYER_PANEL, 4) } }
-                    if !state.trailer { playerIcon("list.bullet", "Sources") { model.action(SB_PLAYER_PANEL, 2) } }
-                    if state.playing && !state.live {
-                        Button { model.action(SB_PLAYER_PANEL, 6) } label: {
-                            Text("\(state.speed.formatted())×").font(.subheadline.weight(.semibold))
-                                .frame(minWidth: 44, minHeight: 44)
-                                .background(.black.opacity(0.7), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(panelText("Speed"))
-                        .accessibilityValue("\(state.speed.formatted())×")
-                    }
-                    if state.playing && !state.fitOnly {
-                        playerIcon("aspectratio", "Picture size", value: panelText(state.aspect == "fill" ? "Fill the screen" : state.aspect == "zoom" ? "Zoom" : "Original")) { model.action(SB_PLAYER_ASPECT) }
-                    }
+        }
+    }
+
+    private func playbackSpecs(unit: CGFloat) -> some View {
+        Text(state.specs)
+            .font(Font(ReferenceAppearance.font(22 * unit, weight: 600, textStyle: .caption1)))
+            .foregroundStyle(.white.opacity(0.76)).lineLimit(1)
+            .allowsHitTesting(false)
+    }
+
+    private func footerControls(unit: CGFloat) -> some View {
+        let size = max(44, 78 * unit)
+        let width = 96 * unit
+        return HStack(spacing: max(5, 12 * unit)) {
+            if state.channels { playerIcon("tv", "Channels", size: size, reference: "wn_live", pillWidth: width) { model.action(SB_PLAYER_PANEL, 9) } }
+            if state.next { playerIcon("forward.end.fill", "Next episode", size: size, reference: "p_next", pillWidth: width) { model.action(SB_PLAYER_NEXT) } }
+            if state.episodes { playerIcon("rectangle.stack", "Episodes", size: size, reference: "p_eps", pillWidth: width) { model.action(SB_PLAYER_PANEL, 1) } }
+            if state.playing {
+                playerIcon("captions.bubble", "Audio & subtitles", size: size, reference: "p_cc", extra: "p_spk", pillWidth: 128 * unit) {
+                    model.action(SB_PLAYER_PANEL, 4)
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
+            if !state.trailer { playerIcon("list.bullet", "Sources", size: size, reference: "p_src", pillWidth: width) { model.action(SB_PLAYER_PANEL, 2) } }
+            if state.playing && !state.live {
+                Button { model.action(SB_PLAYER_PANEL, 6) } label: {
+                    Text("\(state.speed.formatted())×")
+                        .font(Font(ReferenceAppearance.font(27 * unit, weight: 700, textStyle: .subheadline)))
+                        .padding(.horizontal, 16)
+                        .frame(minWidth: size, minHeight: size)
+                }
+                .buttonStyle(ReferencePlayerControlStyle())
+                .accessibilityLabel(panelText("Speed"))
+                .accessibilityValue("\(state.speed.formatted())×")
+            }
+            if state.playing && !state.fitOnly {
+                let label = state.aspect == "fill" ? "Fill the screen" : state.aspect == "zoom" ? "Zoom" : "Original"
+                playerIcon("aspectratio", "Picture size", value: panelText(label), size: size, reference: "p_asp", pillWidth: width) {
+                    model.action(SB_PLAYER_ASPECT)
+                }
+            }
         }
     }
 
@@ -406,28 +455,38 @@ struct PlayerTimeline: View {
     let model: PlayerModel
     let state: PlayerModel.State
     let selection: Double?
+    let unit: CGFloat
     @State private var dragging = false
 
     var body: some View {
         let time = selection ?? state.time
-        HStack(spacing: 8) {
+        let accent = Color(uiColor: NativeStyle.color(sb_panel_accent()))
+        let highlight = Color(uiColor: NativeStyle.color(sb_library_accent()))
+        let bar = max(4, (dragging ? 14 : 10) * unit)
+        let knob = max(12, (dragging ? 48 : 32) * unit)
+        return HStack(spacing: max(9, 24 * unit)) {
             Text(playerTime(time))
             GeometryReader { geometry in
                 let width = geometry.size.width
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.24)).frame(height: 4)
-                    Capsule().fill(.white.opacity(0.42)).frame(width: width * fraction(state.buffered), height: 4)
+                    Capsule().fill(.white.opacity(0.22)).frame(height: bar)
+                    Capsule().fill(.white.opacity(0.35)).frame(width: width * fraction(state.buffered), height: bar)
                     if state.downloadBuffer > 0 && state.downloadBuffer < 1 {
-                        Capsule().fill(.purple.opacity(0.65)).frame(width: width * CGFloat(state.downloadBuffer), height: 4)
+                        Capsule().fill(highlight.opacity(0.45)).frame(width: width * CGFloat(state.downloadBuffer), height: bar)
                     }
-                    Capsule().fill(.white).frame(width: width * fraction(time), height: 4)
+                    Capsule().fill(accent).frame(width: width * fraction(time), height: bar)
                     ForEach(state.marks, id: \.self) { mark in
-                        Capsule().fill(.purple.opacity(0.85))
-                            .frame(width: max(2, width * (fraction(mark.upperBound) - fraction(mark.lowerBound))), height: 4)
-                            .offset(x: width * fraction(mark.lowerBound))
+                        let start = width * fraction(mark.lowerBound)
+                        Capsule().fill(highlight.opacity(0.55))
+                            .frame(width: max(3, width * (fraction(mark.upperBound) - fraction(mark.lowerBound))), height: bar + 1)
+                            .offset(x: start)
+                        Rectangle().fill(.white.opacity(0.78))
+                            .frame(width: max(1, 2.5 * unit), height: bar + 8 * unit)
+                            .offset(x: start)
                     }
-                    Circle().fill(.white).frame(width: 10, height: 10)
-                        .offset(x: max(0, (width - 10) * fraction(time)))
+                    Circle().fill(.white.opacity(0.98)).frame(width: knob, height: knob)
+                        .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
+                        .offset(x: width * fraction(time) - knob / 2)
                 }
                 .frame(height: geometry.size.height)
                 .contentShape(Rectangle())
@@ -451,7 +510,7 @@ struct PlayerTimeline: View {
             }
             Text("−" + playerTime(state.duration - time))
         }
-        .font(.caption.monospacedDigit())
+        .font(Font(ReferenceAppearance.font(26 * unit, weight: 700, textStyle: .caption1)).monospacedDigit())
         .environment(\.layoutDirection, .leftToRight)
     }
 
@@ -462,16 +521,53 @@ struct PlayerTimeline: View {
 }
 
 @MainActor
-func playerIcon(_ icon: String, _ title: String, value: String = "", size: CGFloat = 44, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        Image(systemName: icon)
-            .font(.system(size: size > 44 ? 25 : 17, weight: .semibold))
-            .frame(width: size, height: size)
-            .background(.black.opacity(0.68), in: Circle())
+func playerIcon(_ icon: String, _ title: String, value: String = "", size: CGFloat = 44,
+                reference: String? = nil, extra: String? = nil, flipped: Bool = false,
+                centerText: String? = nil, pillWidth: CGFloat? = nil, action: @escaping () -> Void) -> some View {
+    let name = reference ?? ["chevron.backward": "ph_back", "xmark": "ph_x", "lock": "pf_lock",
+                             "lock.fill": "pf_lock", "checkmark.circle.fill": "ph_check", "arrow.down": "ph_down",
+                             "info.circle": "st_about", "heart": "ph_heart"][icon]
+    let iconSize = size * (centerText == nil ? 0.54 : 0.72)
+    let main = name.flatMap { ReferenceAppearance.icon($0, size: iconSize, mirrored: $0 == "ph_back") }
+    let support = extra.flatMap { ReferenceAppearance.icon($0, size: iconSize) }
+    return Button(action: action) {
+        HStack(spacing: 5) {
+            ZStack {
+                if let main {
+                    Image(uiImage: main).rotationEffect(.degrees(flipped ? 180 : 0))
+                } else {
+                    Image(systemName: icon).font(.system(size: iconSize * 0.8, weight: .semibold))
+                }
+                if let centerText {
+                    Text(centerText).font(Font(ReferenceAppearance.font(size * 0.15, weight: 800, textStyle: .caption2)))
+                        .offset(y: size * 0.042)
+                }
+            }
+            if let support { Image(uiImage: support) }
+        }
+        .frame(width: max(size, pillWidth ?? size), height: size)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(ReferencePlayerControlStyle())
     .accessibilityLabel(panelText(title))
     .accessibilityValue(value)
+}
+
+private struct ReferencePlayerControlStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                Capsule().fill(LinearGradient(colors: [
+                    .white.opacity(configuration.isPressed ? 0.25 : 0.10),
+                    .black.opacity(configuration.isPressed ? 0.30 : 0.56)
+                ], startPoint: .top, endPoint: .bottom))
+            }
+            .overlay { Capsule().strokeBorder(.white.opacity(configuration.isPressed ? 0.34 : 0.20), lineWidth: 0.8) }
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
 }
 
 private struct PlayerAirPlay: UIViewRepresentable {

@@ -53,6 +53,10 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         sb_panel_navigate(Int32(SB_NAV_TAB), tab)
     })
     private let field = UISearchBar()
+    private lazy var close = panelButton("chevron.backward", label: panelText("Back")) { [weak self] in self?.back() }
+    private var placement: [NSLayoutConstraint] = []
+    private var compact: [NSLayoutConstraint] = []
+    private var wide = false
     private let notice = NativePageNotice()
     private let artwork = PosterArtwork()
     private lazy var results = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
@@ -72,15 +76,25 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
     override func viewDidLoad() {
         super.viewDidLoad()
         view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(red: 15 / 255, green: 12 / 255, blue: 24 / 255, alpha: 1)
+        view.backgroundColor = ReferenceAppearance.page
         view.tintColor = UIColor(red: 0.77, green: 0.69, blue: 1, alpha: 1)
         chrome.select(3)
+        chrome.title.isHidden = true
+        chrome.tabs.isHidden = true
         field.searchBarStyle = .minimal
         field.delegate = self
         field.returnKeyType = .search
         field.autocapitalizationType = .none
         field.searchTextField.clearButtonMode = .always
         field.searchTextField.accessibilityLabel = panelText("Search")
+        field.setImage(ReferenceAppearance.icon("ph_search", size: 22), for: .search, state: .normal)
+        field.setImage(ReferenceAppearance.icon("ph_x", size: 21), for: .clear, state: .normal)
+        field.searchTextField.font = ReferenceAppearance.font(16, weight: 500, textStyle: .body)
+        field.searchTextField.backgroundColor = NativeStyle.color(0x221f2c)
+        field.searchTextField.layer.cornerRadius = 20
+        field.searchTextField.layer.borderColor = UIColor.white.withAlphaComponent(0.13).cgColor
+        field.searchTextField.layer.borderWidth = 0.75
+        field.searchTextField.clipsToBounds = true
 
         let linkButton = panelButton("link", label: panelText("Paste a link")) { [weak self] in
             guard let self else { return }
@@ -88,7 +102,16 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
             sb_search_paste(UIPasteboard.general.string)
             self.refresh()
         }
-        let input = UIStackView(arrangedSubviews: [field, linkButton])
+        for (control, icon) in [(close, "ph_back"), (linkButton, "ph_link")] {
+            control.configuration?.image = ReferenceAppearance.icon(icon, size: 25, mirrored: icon == "ph_back")
+            control.configuration?.baseForegroundColor = ReferenceAppearance.text
+            control.configuration?.background.backgroundColor = NativeStyle.color(0x221f2c)
+            control.configuration?.background.strokeColor = UIColor.white.withAlphaComponent(0.14)
+            control.configuration?.background.strokeWidth = 0.75
+            control.configuration?.cornerStyle = .capsule
+        }
+        let input = UIStackView(arrangedSubviews: [close, field, linkButton])
+        input.spacing = 6
         input.alignment = .center
         results.backgroundColor = .clear
         results.contentInsetAdjustmentBehavior = .never
@@ -107,21 +130,29 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         inputWidth.priority = .defaultHigh
         let resultsToTabs = results.bottomAnchor.constraint(equalTo: chrome.tabs.topAnchor, constant: -4)
         resultsToTabs.priority = .defaultHigh
+        placement = [
+            input.topAnchor.constraint(equalTo: chrome.header.bottomAnchor, constant: 8),
+            results.topAnchor.constraint(equalTo: input.bottomAnchor, constant: 10),
+            results.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor),
+            resultsToTabs
+        ]
+        compact = [
+            input.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -10),
+            results.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
+            results.bottomAnchor.constraint(equalTo: input.topAnchor, constant: -8)
+        ]
+        NSLayoutConstraint.activate(compact)
         let tabsWidth = chrome.tabs.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -24)
         tabsWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             chrome.header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
             chrome.header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
             chrome.header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
-            input.topAnchor.constraint(equalTo: chrome.header.bottomAnchor, constant: 8),
             input.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             input.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
             inputWidth,
-            results.topAnchor.constraint(equalTo: input.bottomAnchor, constant: 6),
             results.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             results.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            results.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor),
-            resultsToTabs,
             chrome.tabs.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4),
             chrome.tabs.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             chrome.tabs.widthAnchor.constraint(lessThanOrEqualToConstant: 610),
@@ -163,7 +194,14 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
     }
 
     func refresh() {
-        chrome.showSidebar(sb_sidebar_available() != 0)
+        let regular = sb_sidebar_available() != 0
+        if regular != wide {
+            NSLayoutConstraint.deactivate(wide ? placement : compact)
+            wide = regular
+            close.isHidden = wide
+            NSLayoutConstraint.activate(wide ? placement : compact)
+        }
+        chrome.showSidebar(regular)
         chrome.updateDownloadActivity()
         notice.update()
         let state = sb_search_state()
@@ -172,7 +210,6 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         if renderedRevision == nil || renderedRTL != rtl {
             view.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
             chrome.updateLabels()
-            chrome.title.text = panelText("Search")
             field.searchTextField.accessibilityLabel = panelText("Search")
         }
         // Leaving marked text alone keeps candidate selection and IME composition in UIKit.
@@ -188,6 +225,11 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         }
 
         let editing = field.searchTextField.isFirstResponder
+        if editing != renderedEditing {
+            let border = editing ? NativeStyle.color(sb_library_accent()).withAlphaComponent(0.8)
+                : UIColor.white.withAlphaComponent(0.13)
+            field.searchTextField.layer.borderColor = border.cgColor
+        }
         guard renderedRevision != state.revision || renderedEditing != editing || renderedRTL != rtl || needsArtwork else { return }
         renderedRevision = state.revision
         renderedEditing = editing
@@ -274,18 +316,27 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
     }
 
     private func configureDataSource() {
-        let action = UICollectionView.CellRegistration<UICollectionViewListCell, SearchRow> { cell, _, row in
+        let action = UICollectionView.CellRegistration<UICollectionViewListCell, SearchRow> { [weak self] cell, _, row in
             var content = UIListContentConfiguration.subtitleCell()
             cell.accessibilityTraits = .button
             switch row {
             case let .term(term, _, recent):
                 content.text = term
-                content.image = UIImage(systemName: recent ? "clock" : "magnifyingglass")
-                cell.accessories = [.disclosureIndicator()]
+                content.image = ReferenceAppearance.icon("ph_search", size: 20) ?? UIImage(systemName: "magnifyingglass")
+                cell.accessories = []
+                if recent {
+                    let remove = panelButton("xmark", label: panelText("Delete")) { [weak self] in
+                        sb_search_remove_recent(term)
+                        self?.refresh()
+                    }
+                    remove.configuration?.image = ReferenceAppearance.icon("ph_x", size: 18)
+                    remove.configuration?.baseForegroundColor = ReferenceAppearance.secondary
+                    cell.accessories = [.customView(configuration: .init(customView: remove, placement: .trailing()))]
+                }
             case let .link(title, host):
                 content.text = title
                 content.secondaryText = host.isEmpty ? panelText("Play link") : "\(panelText("Play link")) · \(host)"
-                content.image = UIImage(systemName: "play.circle.fill")
+                content.image = ReferenceAppearance.icon("p_play", size: 27) ?? UIImage(systemName: "play.circle.fill")
                 cell.accessories = [.disclosureIndicator()]
             case let .information(title, detail, symbol):
                 content.text = title
@@ -298,7 +349,9 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
             }
             content.textProperties.numberOfLines = 0
             content.secondaryTextProperties.numberOfLines = 0
-            content.imageProperties.tintColor = cell.tintColor
+            content.textProperties.font = ReferenceAppearance.font(16, weight: 600, textStyle: .body)
+            content.secondaryTextProperties.font = ReferenceAppearance.font(13, weight: 500, textStyle: .footnote)
+            content.imageProperties.tintColor = ReferenceAppearance.secondary
             cell.contentConfiguration = content
         }
         let poster = UICollectionView.CellRegistration<PosterCell, SearchPoster> { [weak self] cell, _, item in

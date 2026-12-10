@@ -9,7 +9,7 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
     }
 
     private let shade = UIControl()
-    private let panel = UIView()
+    private let panel = ReferenceGlass.sheet()
     private let heading = UILabel()
     private let episode = UILabel()
     private let status = UILabel()
@@ -38,12 +38,12 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         shade.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         shade.isAccessibilityElement = false
         shade.addAction(UIAction { _ in sb_native_sheet_close() }, for: .touchUpInside)
-        panel.backgroundColor = .systemGroupedBackground
-        panel.layer.cornerRadius = 24
-        panel.layer.cornerCurve = .continuous
-        panel.clipsToBounds = true
+        panel.isUserInteractionEnabled = true
         let close = panelButton("xmark.circle.fill", label: panelText("Close")) { sb_native_sheet_close() }
-        cast.setImage(UIImage(systemName: "airplay.video"), for: .normal)
+        close.configuration?.image = ReferenceAppearance.icon("ph_x", size: 24)
+        close.configuration?.baseForegroundColor = ReferenceAppearance.text
+        cast.setImage(ReferenceAppearance.icon("ph_cast", size: 26) ?? UIImage(systemName: "airplay.video"), for: .normal)
+        cast.tintColor = ReferenceAppearance.text
         cast.accessibilityLabel = panelText("Cast to TV")
         cast.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         cast.addAction(UIAction { [weak self] _ in
@@ -61,11 +61,18 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         configure(episode, font: .subheadline, color: .secondaryLabel)
         configure(status, font: .footnote, color: .secondaryLabel)
         logo.contentMode = .scaleAspectFit
-        logo.accessibilityElementsHidden = true
-        logo.heightAnchor.constraint(equalToConstant: 58).isActive = true
+        logo.isAccessibilityElement = true
+        logo.accessibilityTraits = .header
+        let logoHeight = logo.heightAnchor.constraint(equalToConstant: 58)
+        logoHeight.priority = .defaultHigh
+        logoHeight.isActive = true
         logo.isHidden = true
 
-        let top = UIStackView(arrangedSubviews: [cast, heading, close])
+        let name = UIStackView(arrangedSubviews: [heading, logo])
+        name.axis = .vertical
+        name.distribution = .fill
+        heading.textAlignment = .center
+        let top = UIStackView(arrangedSubviews: [close, name, cast])
         top.alignment = .center
         heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let metadata = UIStackView(arrangedSubviews: [episode, watched])
@@ -74,7 +81,7 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         let statusLine = UIStackView(arrangedSubviews: [spinner, status])
         statusLine.alignment = .center
         statusLine.spacing = 6
-        let header = UIStackView(arrangedSubviews: [top, logo, metadata, statusLine, tabs])
+        let header = UIStackView(arrangedSubviews: [top, metadata, statusLine, tabs])
         header.axis = .vertical
         header.spacing = 4
         header.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(swipedHeader(_:))))
@@ -94,6 +101,7 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
 
         results.estimatedRowHeight = 110
         results.backgroundColor = .clear
+        results.separatorColor = UIColor.white.withAlphaComponent(0.07)
         results.dataSource = self
         results.delegate = self
         results.allowsFocus = true
@@ -198,6 +206,7 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         artURL = ""
         logo.image = nil
         logo.isHidden = true
+        heading.isHidden = false
         panel.transform = .identity
     }
 
@@ -213,10 +222,13 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         artURL = url
         artRequest?.cancel()
         logo.isHidden = true
+        heading.isHidden = false
         artRequest = artwork.request(poster: url, backdrop: "", pixels: 360) { [weak self] result in
             guard let self, self.artURL == url else { return }
             self.logo.image = result?.image
+            self.logo.accessibilityLabel = self.heading.text
             self.logo.isHidden = result == nil
+            self.heading.isHidden = result != nil
         }
     }
 
@@ -231,9 +243,12 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         addonModels = models
         addons.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (index, addon) in models.enumerated() {
-            var config = addon.selected ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
-            config.cornerStyle = .capsule
-            config.title = "\(addon.name)  \(addon.count.formatted())"
+            let unit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+            var config = ReferenceAppearance.pill("\(addon.name)  \(addon.count.formatted())", selected: addon.selected, unit: unit)
+            if addon.selected {
+                config.background.backgroundColor = ReferenceAppearance.tint(sb_panel_accent(), alpha: 0.85)
+                config.baseForegroundColor = ReferenceAppearance.text
+            }
             let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
                 guard let self else { return }
                 sb_streams_native_select(self.state.session, Int32(index))
@@ -268,7 +283,7 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         guard var stream = stream(at: index) else { return cell }
         var text = cell.defaultContentConfiguration()
         text.text = withUnsafeBytes(of: &stream.name) { panelString($0.bindMemory(to: CChar.self).baseAddress) }
-        text.textProperties.font = .preferredFont(forTextStyle: .headline)
+        text.textProperties.font = ReferenceAppearance.font(16, weight: 800, textStyle: .headline)
         text.textProperties.numberOfLines = 0
         let detail = withUnsafeBytes(of: &stream.title) { panelString($0.bindMemory(to: CChar.self).baseAddress) }
         let stats = withUnsafeBytes(of: &stream.stats) { panelString($0.bindMemory(to: CChar.self).baseAddress) }
@@ -276,9 +291,14 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
             .filter { !$0.isEmpty }.joined(separator: " · ")
         text.secondaryText = [tags, detail, stats].filter { !$0.isEmpty }.joined(separator: "\n")
         text.secondaryTextProperties.numberOfLines = 0
-        text.secondaryTextProperties.font = .preferredFont(forTextStyle: .footnote)
+        text.secondaryTextProperties.font = ReferenceAppearance.font(13, weight: 500, textStyle: .footnote)
         text.secondaryTextProperties.color = .secondaryLabel
         cell.contentConfiguration = text
+        var background = UIBackgroundConfiguration.listGroupedCell()
+        background.backgroundColor = UIColor.white.withAlphaComponent(stream.best != 0 ? 0.09 : 0.035)
+        background.strokeColor = UIColor.white.withAlphaComponent(0.08)
+        background.strokeWidth = 0.6
+        cell.backgroundConfiguration = background
         let session = state.session
         let row = stream.row
         let button = panelButton("arrow.up.right.square", label: externalTitle()) {

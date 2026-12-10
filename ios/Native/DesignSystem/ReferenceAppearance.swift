@@ -1,10 +1,13 @@
 import CoreText
+import SwiftUI
 import UIKit
 
 @MainActor
 enum ReferenceAppearance {
     static let page = NativeStyle.color(0x0c0b11)
     static let text = NativeStyle.color(0xf5f3fa)
+    static let sheetTop = NativeStyle.color(0x292532)
+    static let sheetBottom = NativeStyle.color(0x191620)
     static let secondary = UIColor.white.withAlphaComponent(0.54)
 
     static func pointsPerUnit(width: CGFloat) -> CGFloat {
@@ -27,12 +30,17 @@ enum ReferenceAppearance {
     }
 
     static func icon(_ name: String, size: CGFloat, mirrored: Bool = false) -> UIImage? {
+        let points = max(1, (size * 4).rounded() / 4)
+        let key = "\(name)/\(points)/\(mirrored)" as NSString
+        if let image = iconCache.object(forKey: key) { return image }
         guard let index = icons.indices[name], let atlas = icons.image else { return nil }
         let tile = 108
         let rect = CGRect(x: (index % 8) * tile, y: (index / 8) * tile, width: tile, height: tile)
         guard let mask = atlas.cropping(to: rect) else { return nil }
-        let image = UIImage(cgImage: mask, scale: CGFloat(tile) / size, orientation: .up).withRenderingMode(.alwaysTemplate)
-        return mirrored ? image.imageFlippedForRightToLeftLayoutDirection() : image
+        let template = UIImage(cgImage: mask, scale: CGFloat(tile) / points, orientation: .up).withRenderingMode(.alwaysTemplate)
+        let image = mirrored ? template.imageFlippedForRightToLeftLayoutDirection() : template
+        iconCache.setObject(image, forKey: key)
+        return image
     }
 
     static func pill(_ title: String, selected: Bool = false, unit: CGFloat, icon: UIImage? = nil) -> UIButton.Configuration {
@@ -68,6 +76,12 @@ enum ReferenceAppearance {
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         return UIFont(name: postScriptName, size: 16)?.fontDescriptor
     }
+
+    private static let iconCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 128
+        return cache
+    }()
 
     private static let icons: (indices: [String: Int], image: CGImage?) = {
         let bundle = Bundle.main
@@ -106,8 +120,30 @@ final class ReferenceGlass: UIView {
         if capsule { layer.cornerRadius = bounds.height / 2 }
     }
 
+    static func sheet(radius: CGFloat = 24) -> ReferenceGlass {
+        ReferenceGlass(top: ReferenceAppearance.sheetTop.withAlphaComponent(0.98),
+                       bottom: ReferenceAppearance.sheetBottom.withAlphaComponent(0.98),
+                       rim: 0.18, radius: radius)
+    }
+
     static func control() -> ReferenceGlass {
         ReferenceGlass(top: UIColor.white.withAlphaComponent(0.075),
                                   bottom: ReferenceAppearance.page.withAlphaComponent(0.42), rim: 0.16, capsule: true)
+    }
+}
+
+
+@MainActor
+struct ReferenceSheetBackground: View {
+    var radius: CGFloat = 24
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape.fill(LinearGradient(colors: [
+            Color(uiColor: ReferenceAppearance.sheetTop).opacity(0.98),
+            Color(uiColor: ReferenceAppearance.sheetBottom).opacity(0.98)
+        ], startPoint: .top, endPoint: .bottom))
+        .overlay { shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.75) }
+        .allowsHitTesting(false)
     }
 }

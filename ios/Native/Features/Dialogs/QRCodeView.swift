@@ -75,7 +75,7 @@ private struct QRCodeCard: View {
                 .frame(maxWidth: .infinity)
             }
             .frame(maxWidth: 440, maxHeight: done ? 260 : 468)
-            .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+            .background { ReferenceSheetBackground() }
             .padding(18)
         }
         .environment(\.colorScheme, .dark)

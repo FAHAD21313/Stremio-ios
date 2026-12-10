@@ -89,7 +89,7 @@ struct PlayerTray: View {
             }
         }
         .padding(12)
-        .background(Color(uiColor: NativeStyle.surface).opacity(0.98), in: RoundedRectangle(cornerRadius: 20))
+        .background { ReferenceSheetBackground() }
         .onChange(of: state.panel) { _ in reset() }
         .onChange(of: state.sources) { _ in reset() }
         .onChange(of: state.session) { _ in reset() }
@@ -298,7 +298,7 @@ struct PlayerTray: View {
     private var sources: some View {
         let rows = (0..<max(0, sb_player_sources())).map(Source.init)
         let groups = rows.filter { $0.kind == 5 }
-        let group = sourceGroup.flatMap { selected in groups.contains { $0.group == selected } ? selected : nil }
+        let group: Int32? = sourceGroup.flatMap { selected in groups.contains { $0.group == selected } ? selected : nil }
             ?? rows.first { $0.kind == 3 && $0.selected }?.group ?? groups.first?.group
         return VStack(alignment: .leading, spacing: 8) {
             if !groups.isEmpty {

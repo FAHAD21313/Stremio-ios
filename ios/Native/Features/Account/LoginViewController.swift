@@ -14,6 +14,9 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
     private let skip = UIButton(type: .system)
     private let links = UIStackView()
     private let errors = (0..<3).map { _ in UILabel() }
+    private let fieldLines = [CALayer(), CALayer()]
+    private let glow = CAGradientLayer()
+    private let upperGlow = CAGradientLayer()
     private let notice = NativePageNotice()
     private var firstRefresh = true
     private var busy = false
@@ -24,8 +27,18 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(red: 12 / 255, green: 11 / 255, blue: 17 / 255, alpha: 1)
-        view.tintColor = .systemPurple
+        view.backgroundColor = ReferenceAppearance.page
+        view.tintColor = NativeStyle.color(0xb794ff)
+        for (layer, start, end, tint) in [
+            (glow, CGPoint(x: 0.70, y: 0.53), CGPoint(x: 1.32, y: 1.12), NativeStyle.color(0x653ce4)),
+            (upperGlow, CGPoint(x: 0.22, y: 0.09), CGPoint(x: 0.84, y: 0.67), NativeStyle.color(0x8c5cff))
+        ] {
+            layer.type = .radial
+            layer.startPoint = start
+            layer.endPoint = end
+            layer.colors = [tint.withAlphaComponent(0.37).cgColor, tint.withAlphaComponent(0).cgColor]
+            view.layer.addSublayer(layer)
+        }
         view.semanticContentAttribute = i18n_rtl() != 0 ? .forceRightToLeft : .forceLeftToRight
         scroll.keyboardDismissMode = .interactive
         scroll.alwaysBounceVertical = true
@@ -34,14 +47,32 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
         heading.spacing = 12
         form.axis = .vertical
         form.spacing = 10
-        let mark = OriginMark(radius: 24)
-        let badge = UIStackView(arrangedSubviews: [mark, label("ORIGIN", style: .headline)])
+        let mark = OriginMark(radius: 15)
+        let brand = label("ORIGIN", style: .headline, color: ReferenceAppearance.text)
+        brand.attributedText = NSAttributedString(string: "ORIGIN", attributes: [.kern: 6])
+        let badge = UIStackView(arrangedSubviews: [mark, brand])
         badge.alignment = .center
-        badge.spacing = 6
-        heading.addArrangedSubview(badge)
-        let title = label(panelText("Sign in"), style: .largeTitle, color: .label)
+        badge.spacing = 10
+        badge.isLayoutMarginsRelativeArrangement = true
+        badge.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 17, bottom: 10, trailing: 15)
+        let plate = ReferenceGlass.control()
+        plate.translatesAutoresizingMaskIntoConstraints = false
+        badge.insertSubview(plate, at: 0)
+        NSLayoutConstraint.activate([
+            plate.topAnchor.constraint(equalTo: badge.topAnchor),
+            plate.leadingAnchor.constraint(equalTo: badge.leadingAnchor),
+            plate.trailingAnchor.constraint(equalTo: badge.trailingAnchor),
+            plate.bottomAnchor.constraint(equalTo: badge.bottomAnchor)
+        ])
+        let badgeLine = UIStackView(arrangedSubviews: [badge])
+        badgeLine.axis = .vertical
+        badgeLine.alignment = .leading
+        heading.addArrangedSubview(badgeLine)
+        let title = label(panelText("Sign in"), style: .largeTitle, color: ReferenceAppearance.text)
+        title.font = ReferenceAppearance.font(44, weight: 800, textStyle: .largeTitle)
         title.accessibilityTraits = .header
         heading.addArrangedSubview(title)
+        heading.setCustomSpacing(22, after: badgeLine)
         heading.addArrangedSubview(label(panelText("Use your Stremio account"), style: .subheadline))
 
         configure(email, title: "Email")
@@ -53,22 +84,23 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
         password.textContentType = .password
         password.isSecureTextEntry = true
         password.returnKeyType = .go
+        email.layer.addSublayer(fieldLines[0])
+        password.layer.addSublayer(fieldLines[1])
 
         for error in errors {
-            error.textColor = .systemRed
-            error.font = .preferredFont(forTextStyle: .footnote)
+            error.textColor = NativeStyle.color(0xff8a80)
+            error.font = ReferenceAppearance.font(13, weight: 600, textStyle: .footnote)
             error.adjustsFontForContentSizeCategory = true
             error.numberOfLines = 0
             error.isHidden = true
         }
         let fields: [UIView] = [email, errors[0], password, errors[1]]
         fields.forEach(form.addArrangedSubview)
-        var configuration = UIButton.Configuration.filled()
-        configuration.title = panelText("Continue")
-        configuration.image = UIImage(systemName: "chevron.forward")
+        var configuration = ReferenceAppearance.pill(panelText("Continue"), unit: 0.57,
+                                                      icon: ReferenceAppearance.icon("ph_chev", size: 19, mirrored: true))
         configuration.imagePlacement = .trailing
-        configuration.imagePadding = 8
-        configuration.cornerStyle = .large
+        configuration.imagePadding = 10
+        configuration.background.backgroundColor = ReferenceAppearance.tint(0x7a4cf5, alpha: 0.50)
         continueButton.configuration = configuration
         continueButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
         continueButton.addAction(UIAction { [weak self] _ in self?.submit() }, for: .touchUpInside)
@@ -79,9 +111,12 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
             self.refresh()
             if self.currentError.isEmpty { self.view.endEditing(true) }
         }
-        form.addArrangedSubview(continueButton)
+        let credentials = UIStackView(arrangedSubviews: [reset, UIView(), continueButton])
+        credentials.alignment = .center
+        credentials.spacing = 8
+        reset.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        form.addArrangedSubview(credentials)
         form.addArrangedSubview(errors[2])
-        form.addArrangedSubview(reset)
         configure(register, title: "Create account") { sb_login_native_link(0) }
         configure(skip, title: "Not now") { sb_login_native_skip() }
         links.distribution = .fillEqually
@@ -130,7 +165,16 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let wide = view.bounds.width >= 730 && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glow.frame = view.bounds
+        upperGlow.frame = view.bounds
+        for (field, line) in zip([email, password], fieldLines) {
+            line.frame = CGRect(x: 0, y: field.bounds.height - 1, width: field.bounds.width, height: 1)
+        }
+        CATransaction.commit()
+        updateFieldLines()
+        let wide = view.bounds.width > 1.25 * view.bounds.height && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         let axis: NSLayoutConstraint.Axis = wide ? .horizontal : .vertical
         if columns.axis != axis {
             columns.axis = axis
@@ -170,6 +214,20 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
             }
             if !error.isEmpty { UIAccessibility.post(notification: .announcement, argument: error) }
         }
+        updateFieldLines()
+        let ready = !(email.text ?? "").isEmpty && !(password.text ?? "").isEmpty
+        continueButton.configuration?.background.backgroundColor = ready
+            ? ReferenceAppearance.tint(0x7a4cf5, alpha: 0.50) : ReferenceAppearance.tint(0xffffff, alpha: 0.08)
+    }
+
+    private func updateFieldLines() {
+        for (index, field) in [email, password].enumerated() {
+            let error = !currentError.isEmpty && currentErrorField == Int32(index)
+            let focusColor = view.tintColor ?? NativeStyle.color(0xb794ff)
+            let tint = error ? NativeStyle.color(0xff8a80) : field.isFirstResponder
+                ? focusColor : ReferenceAppearance.tint(0xffffff, alpha: 0.16)
+            fieldLines[index].backgroundColor = tint.cgColor
+        }
     }
 
     func pause(reset: Bool) {
@@ -204,10 +262,10 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
     }
 
     private func configure(_ field: UITextField, title: String) {
-        field.borderStyle = .roundedRect
+        field.borderStyle = .none
         field.placeholder = panelText(title)
         field.accessibilityLabel = field.placeholder
-        field.font = .preferredFont(forTextStyle: .body)
+        field.font = ReferenceAppearance.font(16, weight: 500, textStyle: .body)
         field.adjustsFontForContentSizeCategory = true
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
@@ -219,7 +277,8 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
 
     private func configure(_ button: UIButton, title: String, action: @escaping () -> Void) {
         button.setTitle(panelText(title), for: .normal)
-        button.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
+        button.titleLabel?.font = ReferenceAppearance.font(13, weight: 600, textStyle: .subheadline)
+        button.tintColor = ReferenceAppearance.tint(0xffffff, alpha: 0.72)
         button.titleLabel?.adjustsFontForContentSizeCategory = true
         button.titleLabel?.numberOfLines = 0
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
@@ -243,6 +302,7 @@ private final class LoginViewController: UIViewController, UITextFieldDelegate {
     func textFieldDidEndEditing(_ textField: UITextField) {
         keyboardVisible = email.isFirstResponder || password.isFirstResponder
         links.isHidden = keyboardVisible
+        updateFieldLines()
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {

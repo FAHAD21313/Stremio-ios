@@ -4,7 +4,7 @@ import UIKit
 private final class DialogViewController: UIViewController {
     private let list = PanelList()
     private let shade = UIControl()
-    private let card = UIView()
+    private let card = ReferenceGlass.sheet()
     private let titleLabel = UILabel()
     private var session: UInt32?
     private var rowCount = 0
@@ -20,17 +20,16 @@ private final class DialogViewController: UIViewController {
         shade.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
         view.addSubview(shade)
 
-        card.backgroundColor = .systemGroupedBackground
-        card.layer.cornerRadius = 24
-        card.layer.cornerCurve = .continuous
-        card.clipsToBounds = true
+        card.isUserInteractionEnabled = true
         view.addSubview(card)
 
-        titleLabel.font = .preferredFont(forTextStyle: .title2)
+        titleLabel.font = ReferenceAppearance.font(23, weight: 800, textStyle: .title2)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
         titleLabel.accessibilityTraits = .header
         let closeButton = panelButton("xmark.circle.fill", label: panelText("Close")) { [weak self] in self?.close() }
+        closeButton.configuration?.image = ReferenceAppearance.icon("ph_x", size: 23)
+        closeButton.configuration?.baseForegroundColor = ReferenceAppearance.text
         closeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         let header = UIStackView(arrangedSubviews: [titleLabel, closeButton])
         header.alignment = .center
