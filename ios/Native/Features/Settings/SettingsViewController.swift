@@ -2,16 +2,25 @@ import UIKit
 
 @MainActor
 private final class SettingsViewController: UIViewController {
-    private let list = PanelList()
+    private let list = PanelList(.settings)
     private let preview = SettingsPreview()
     private let palette = SettingsPalette()
     private var previewHeight: NSLayoutConstraint?
+    private var previewTop: NSLayoutConstraint?
     private var previewKind: Int32 = 0
     private var previewURL = [CChar](repeating: 0, count: 1200)
     private let chrome = NativePageChrome()
-    private var titleLabel: UILabel { chrome.title }
+    private let titleLabel = UILabel()
+    private let titlePlate = ReferenceGlass.control()
+    private let titleSpacer = UIView()
+    private var columnMaximum: NSLayoutConstraint?
+    private var columnGutter: NSLayoutConstraint?
+    private var unit: CGFloat = 0.57
+    private var titleSizeCategory: UIContentSizeCategory?
     private let notice = UILabel()
-    private let gradient = CAGradientLayer()
+    private let glow = CAGradientLayer()
+    private let cornerGlow = CAGradientLayer()
+    private var accent: UInt32?
     private var backSwipe: UIScreenEdgePanGestureRecognizer?
     private var homeSwipe: UISwipeGestureRecognizer?
     private var page: Int32 = -1
@@ -26,18 +35,29 @@ private final class SettingsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(red: 15 / 255, green: 12 / 255, blue: 24 / 255, alpha: 1)
-        gradient.colors = [
-            UIColor(red: 52 / 255, green: 31 / 255, blue: 93 / 255, alpha: 1).cgColor,
-            view.backgroundColor!.cgColor
-        ]
-        gradient.startPoint = CGPoint(x: 0.85, y: 0)
-        gradient.endPoint = CGPoint(x: 0.25, y: 0.8)
-        view.layer.insertSublayer(gradient, at: 0)
+        view.backgroundColor = ReferenceAppearance.page
+        for layer in [glow, cornerGlow] {
+            layer.type = .radial
+            view.layer.insertSublayer(layer, at: 0)
+        }
+        glow.startPoint = CGPoint(x: 0.72, y: 0.44)
+        glow.endPoint = CGPoint(x: 1.35, y: 1.07)
+        cornerGlow.startPoint = CGPoint(x: 0.28, y: 0.84)
+        cornerGlow.endPoint = CGPoint(x: 0.88, y: 1.28)
+        updateAccent()
+
+        titleLabel.textColor = ReferenceAppearance.text
+        titleLabel.textAlignment = .center
+        titleLabel.font = ReferenceAppearance.font(56 * unit, weight: 900, textStyle: .largeTitle)
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.62
+        titleLabel.accessibilityTraits = .header
+        titleLabel.isUserInteractionEnabled = false
+        titlePlate.alpha = 0
+        chrome.title.isHidden = true
 
         let navigation = chrome.header
         let tabs = chrome.tabs
-        view.tintColor = UIColor(red: 0.77, green: 0.69, blue: 1, alpha: 1)
 
         notice.numberOfLines = 0
         notice.font = .preferredFont(forTextStyle: .footnote)
@@ -49,19 +69,24 @@ private final class SettingsViewController: UIViewController {
         notice.clipsToBounds = true
         notice.isHidden = true
 
-        for child in [navigation, preview, list.table, tabs, notice] {
+        for child in [preview, list.table, titlePlate, titleLabel, navigation, tabs, notice] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
         let safe = view.safeAreaLayoutGuide
-        let tableWidth = list.table.widthAnchor.constraint(equalTo: safe.widthAnchor)
+        let tableWidth = list.table.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -32)
         tableWidth.priority = .defaultHigh
+        columnGutter = tableWidth
+        let maximum = list.table.widthAnchor.constraint(lessThanOrEqualToConstant: 600)
+        columnMaximum = maximum
         preview.isHidden = true
         let height = preview.heightAnchor.constraint(equalToConstant: 0)
         previewHeight = height
+        let previewOffset = preview.topAnchor.constraint(equalTo: navigation.bottomAnchor, constant: 3)
+        previewTop = previewOffset
         NSLayoutConstraint.activate([
             height,
-            preview.topAnchor.constraint(equalTo: navigation.bottomAnchor, constant: 3),
+            previewOffset,
             preview.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             preview.widthAnchor.constraint(equalTo: list.table.widthAnchor, multiplier: 0.93),
             navigation.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
@@ -70,7 +95,14 @@ private final class SettingsViewController: UIViewController {
             list.table.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 3),
             list.table.bottomAnchor.constraint(equalTo: tabs.topAnchor, constant: -4),
             list.table.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            list.table.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
+            maximum,
+            titleLabel.topAnchor.constraint(equalTo: navigation.bottomAnchor, constant: 20),
+            titleLabel.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            titleLabel.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -36),
+            titlePlate.centerXAnchor.constraint(equalTo: titleLabel.centerXAnchor),
+            titlePlate.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            titlePlate.widthAnchor.constraint(equalTo: titleLabel.widthAnchor, constant: 26),
+            titlePlate.heightAnchor.constraint(equalTo: titleLabel.heightAnchor, constant: 12),
             tableWidth,
             tabs.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4),
             tabs.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
@@ -80,6 +112,7 @@ private final class SettingsViewController: UIViewController {
             notice.bottomAnchor.constraint(equalTo: tabs.topAnchor, constant: -6),
             notice.heightAnchor.constraint(greaterThanOrEqualToConstant: 38)
         ])
+        list.didScroll = { [weak self] offset in self?.layoutTitle(offset: offset) }
         list.activate = { [weak self] row, cell in self?.open(row, from: cell) }
         list.toggle = { [weak self] row, on in self?.apply(row, value: on ? "true" : "false", toggle: true) }
         list.artworkURLs = { row in
@@ -107,14 +140,55 @@ private final class SettingsViewController: UIViewController {
         super.viewDidLayoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        gradient.frame = view.bounds
+        glow.frame = view.bounds
+        cornerGlow.frame = view.bounds
         CATransaction.commit()
+        let scale = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        if abs(scale - unit) > 0.005 || titleSizeCategory != traitCollection.preferredContentSizeCategory {
+            unit = scale
+            titleSizeCategory = traitCollection.preferredContentSizeCategory
+            list.pointScale = scale
+            columnMaximum?.constant = 1044 * scale
+            columnGutter?.constant = -56 * scale
+            titleLabel.font = ReferenceAppearance.font(56 * scale, weight: 900, textStyle: .largeTitle)
+            refreshAt = 0
+        }
+        let spacerHeight = previewKind == 0 ? max(63, 150 * unit - 6) : 0
+        if titleSpacer.frame.height != spacerHeight || titleSpacer.frame.width != list.table.bounds.width {
+            titleSpacer.frame.size = CGSize(width: list.table.bounds.width, height: spacerHeight)
+            list.table.tableHeaderView = spacerHeight > 0 ? titleSpacer : nil
+        }
         let height = previewKind == 0 ? 0 : min(184, view.safeAreaLayoutGuide.layoutFrame.height * 0.29)
+        let offset: CGFloat = previewKind == 0 ? 3 : max(72, 145 * unit)
+        if previewTop?.constant != offset { previewTop?.constant = offset }
         if previewHeight?.constant != height { previewHeight?.constant = height }
         if previewKind == Int32(SB_PREVIEW_APPEARANCE) && palette.frame.width != list.table.bounds.width {
             palette.frame.size = CGSize(width: list.table.bounds.width, height: 294)
             list.table.tableFooterView = palette
         }
+    }
+
+    private func updateAccent() {
+        let color = sb_panel_accent()
+        guard accent != color else { return }
+        accent = color
+        let tint = NativeStyle.color(color)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glow.colors = [tint.withAlphaComponent(0.42).cgColor, tint.withAlphaComponent(0).cgColor]
+        cornerGlow.colors = [tint.withAlphaComponent(0.11).cgColor, tint.withAlphaComponent(0).cgColor]
+        CATransaction.commit()
+        view.tintColor = NativeStyle.color(sb_library_accent())
+    }
+
+    private func layoutTitle(offset: CGFloat) {
+        let progress = previewKind == 0 ? min(1, offset / (140 * unit)) : 0
+        let ease = progress * progress * (3 - 2 * progress)
+        let scale = 1 - ease * (1 - 40.0 / 56.0)
+        let transform = CGAffineTransform(translationX: 0, y: -ease * 18 * unit).scaledBy(x: scale, y: scale)
+        titleLabel.transform = transform
+        titlePlate.transform = transform
+        titlePlate.alpha = ease
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -169,6 +243,7 @@ private final class SettingsViewController: UIViewController {
         homeSwipe?.direction = rtl ? .right : .left
         homeSwipe?.isEnabled = page == 0
         chrome.updateLabels()
+        updateAccent()
         titleLabel.text = panelString(sb_settings_title(page))
         let snapshot = PanelSnapshot()
         sb_settings_snapshot(page, PanelSnapshot.emit, Unmanaged.passUnretained(snapshot).toOpaque())
@@ -183,6 +258,7 @@ private final class SettingsViewController: UIViewController {
             UIAccessibility.post(notification: .screenChanged, argument: titleLabel)
         }
 
+        layoutTitle(offset: max(0, list.table.contentOffset.y + list.table.adjustedContentInset.top))
         if arranging { list.refreshArtwork() }
         let highlight = Int(sb_settings_highlight_row())
         if highlight >= 0 { list.highlightReorderRow(highlight) }

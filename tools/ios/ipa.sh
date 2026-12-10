@@ -29,6 +29,7 @@ for lp, d in per.items():
 PY
 cp "$ROOT/ios/appinfo.json" "$APP/appinfo.json"                       # the version the app reads (core/update.c: beside its assets)
 cp -R "$ROOT/assets" "$APP/assets"; rm -f "$APP/assets/.DS_Store"     # fonts, dictionaries, icons: read where they are
+cp -R "$ROOT/ios/Native/Resources/Reference" "$APP/Reference"
 cp "$ART"/AppIcon*.png "$ART"/LaunchMark*.png "$ART"/Default-*.png "$ART/splash_mark.png" "$APP/"
 # the video engine, the 64-bit part only
 mkdir -p "$APP/Frameworks/MobileVLCKit.framework"; cp "$VLC/Info.plist" "$APP/Frameworks/MobileVLCKit.framework/"

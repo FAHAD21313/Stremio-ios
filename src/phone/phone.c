@@ -780,6 +780,8 @@ static void side_set(int a, int b) { (void)a; (void)b; side_close(0, 0); if (ph_
 static void side_tv(int i, int b) { (void)b; side_close(0, 0); if (ph_search_on()) ph_search_close(); if (i < 0) cast_open(); else cast_tv_pick(i); }
 /* a row: its sign (icon NULL: none; "": its room kept, the caller draws in it), its name, a note at the right; the chosen one lit in the accent */
 #ifdef SB_IOS
+float sb_panel_layout_width(void) { return SB_W; }
+uint32_t sb_panel_accent(void) { return ACC; }
 int sb_sidebar_available(void) {
   return ph_tablet() && app_splash_done && SCR != SCR_LOGIN && !player_shown();
 }
@@ -819,7 +821,7 @@ void sb_profiles_snapshot(SBPanelEmit emit, void *context) {
 
 void sb_sidebar_snapshot(SBPanelEmit emit, void *context) {
   const char *labels[] = { T("Home"), T("Library"), T("Downloads"), T("Search") };
-  static const char *symbols[] = { "house", "books.vertical", "arrow.down.to.line", "magnifyingglass" };
+  static const char *symbols[] = { "ph_home", "ph_lib", "ph_down", "ph_search" };
   int selected = pill_at();
   for (int i = 0; i < 4; i++) {
     sidebar_row(emit, context, labels[i], NULL, symbols[i], 0,
@@ -835,15 +837,15 @@ void sb_sidebar_snapshot(SBPanelEmit emit, void *context) {
   }
   sb_profiles_snapshot(emit, context);
   sidebar_row(emit, context, NULL, NULL, NULL, 0, 0, NULL, 0);
-  sidebar_row(emit, context, T("Settings"), NULL, "slider.horizontal.3", 0,
+  sidebar_row(emit, context, T("Settings"), NULL, "ph_sliders", 0,
               SCR == SCR_SET && selected < 0 ? SB_PANEL_SELECTED : 0, side_set, 0);
   sidebar_row(emit, context, T("Cast to TV"), NULL, NULL, 0, 0, NULL, 0);
   char names[8][96]; int indices[8], connected[8];
   int count = cast_tv_list(names, indices, connected, 8);
   for (int i = 0; i < count; i++)
-    sidebar_row(emit, context, names[i], connected[i] ? T("Connected") : NULL, "tv", 0,
+    sidebar_row(emit, context, names[i], connected[i] ? T("Connected") : NULL, connected[i] ? "ph_cast_on" : "ph_tv", 0,
                 connected[i] ? SB_PANEL_SELECTED : 0, side_tv, indices[i]);
-  if (!count) sidebar_row(emit, context, T("Cast to TV"), NULL, "airplay.video", 0, 0, side_tv, -1);
+  if (!count) sidebar_row(emit, context, T("Cast to TV"), NULL, "ph_cast", 0, 0, side_tv, -1);
 }
 #else
 static void side_row(float x, float y, float w, float h, const char *icon, const char *label, const char *note, int on, HitFn act, int a, int fpx) {

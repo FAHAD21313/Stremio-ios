@@ -171,27 +171,29 @@ static void panel_main(SettingsRows rows) {
     const Profile *p = profiles_get(profiles_active());
     char name[64] = "";
     if (p) profiles_short(p->name, name, sizeof name);
-    panel_section(rows, NULL); panel_page(rows, T("Profiles"), name, "person.crop.circle", P_PROF);
+    panel_section(rows, NULL);
+    panel_row(rows, SB_PANEL_LINK, SB_PANEL_TRAILING, T("Profiles"), name, "ph_user", page_act, P_PROF);
   }
   panel_section(rows, T("Watch"));
-  panel_page(rows, T("Playback"), NULL, "play.circle", P_PLAY);
-  panel_page(rows, T("Downloads"), NULL, "arrow.down.to.line", P_DL);
+  panel_page(rows, T("Playback"), NULL, "st_play", P_PLAY);
+  panel_page(rows, T("Downloads"), NULL, "ph_down", P_DL);
   panel_section(rows, T("Screens"));
-  panel_page(rows, T("Appearance"), NULL, "circle.lefthalf.filled", P_LOOK);
-  panel_page(rows, T("Language"), NULL, "globe", P_LANG);
+  panel_page(rows, T("Appearance"), NULL, "st_look", P_LOOK);
+  panel_page(rows, T("Language"), NULL, "st_lang", P_LANG);
   panel_section(rows, T("Account and system"));
-  panel_page(rows, T("Addons"), NULL, "square.grid.2x2", P_ADDONS);
-  panel_page(rows, "Trakt", NULL, "checkmark.circle", P_TRAKT);
-  panel_page(rows, T("About"), update_avail() ? T1("Version {v} is available", "v", update_avail()) : NULL,
-             "info.circle", P_ABOUT);
+  panel_page(rows, T("Addons"), NULL, "st_addon", P_ADDONS);
+  panel_page(rows, "Trakt", NULL, "trakt", P_TRAKT);
+  const char *update = update_avail();
+  panel_row(rows, SB_PANEL_LINK, update ? SB_PANEL_BADGE : 0, T("About"),
+            update ? T1("Version {v} is available", "v", update) : NULL, "st_about", page_act, P_ABOUT);
   panel_section(rows, T("Support the project"));
-  panel_link(rows, T("Join our Discord"), NULL, "bubble.left.and.bubble.right", url_act, 2);
-  if (*welcome_support_url()) panel_link(rows, T("Support on Ko-fi"), NULL, "heart", url_act, 0);
-  if (*welcome_github_url()) panel_link(rows, T("Star on GitHub"), NULL, "star", url_act, 1);
+  panel_link(rows, T("Join our Discord"), NULL, "discord", url_act, 2);
+  if (*welcome_support_url()) panel_link(rows, T("Support on Ko-fi"), NULL, "ph_heart", url_act, 0);
+  if (*welcome_github_url()) panel_link(rows, T("Star on GitHub"), NULL, "ph_star", url_act, 1);
   panel_section(rows, NULL);
   int signed_in = sb_signed_in();
-  panel_row(rows, SB_PANEL_LINK, signed_in ? SB_PANEL_DESTRUCTIVE : 0, T(signed_in ? "Log out" : "Sign in"),
-            signed_in ? sb_user_email() : T("Not signed in"), "person.crop.circle", logout_act, 0);
+  panel_row(rows, SB_PANEL_LINK, SB_PANEL_ACCOUNT | (signed_in ? SB_PANEL_DESTRUCTIVE : 0), T(signed_in ? "Log out" : "Sign in"),
+            signed_in ? sb_user_email() : T("Not signed in"), "st_user", logout_act, 0);
 }
 static void panel_playback(SettingsRows rows) {
   static const Opt connections[] = {{ "auto", "Automatic" }, { "tcp", "TCP only" }};

@@ -6,7 +6,8 @@
 enum { SB_PANEL_SECTION, SB_PANEL_LINK, SB_PANEL_TOGGLE, SB_PANEL_OPTIONS, SB_PANEL_TEXT };
 enum {
   SB_PANEL_SELECTED = 1, SB_PANEL_DESTRUCTIVE = 2, SB_PANEL_DISABLED = 4,
-  SB_PANEL_CHECK = 8, SB_PANEL_INDENTED = 16, SB_PANEL_REORDER = 32, SB_PANEL_ACTION_ID = 64
+  SB_PANEL_CHECK = 8, SB_PANEL_INDENTED = 16, SB_PANEL_REORDER = 32, SB_PANEL_ACTION_ID = 64,
+  SB_PANEL_TRAILING = 128, SB_PANEL_ACCOUNT = 256, SB_PANEL_BADGE = 512
 };
 enum { SB_NAV_TAB, SB_NAV_TV, SB_NAV_SIDEBAR, SB_NAV_BACK, SB_NAV_SETTINGS };
 
@@ -40,6 +41,8 @@ void sb_cast_mini_action(int action);
 void sb_panel_navigate(int route, int argument);
 int sb_sidebar_requested(void);
 int sb_sidebar_available(void);
+float sb_panel_layout_width(void);
+uint32_t sb_panel_accent(void);
 
 int sb_settings_page(void);
 const char *sb_settings_title(int page);

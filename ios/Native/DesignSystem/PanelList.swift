@@ -73,21 +73,32 @@ final class PanelSnapshot {
 
 @MainActor
 final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
+    enum Presentation { case standard, settings, sidebar }
+
     let table: UITableView
+    var didScroll: ((CGFloat) -> Void)?
+    var pointScale: CGFloat = 0.57 {
+        didSet { if oldValue != pointScale { metricsChanged = true } }
+    }
+    private var metricsChanged = false
     var activate: ((PanelRow, UIView) -> Void)?
     var toggle: ((PanelRow, Bool) -> Void)?
     var move: ((Int32, Int32) -> Void)?
     var artworkURLs: ((PanelRow) -> [String])?
     private lazy var artwork = PosterArtwork()
     private var sections: [PanelSection] = []
-    private let sidebar: Bool
+    private let presentation: Presentation
+    private var sidebar: Bool { presentation == .sidebar }
+    private var usesReferenceStyle: Bool { presentation != .standard }
+    private var accent: UInt32 = 0
 
-    init(sidebar: Bool = false) {
-        self.sidebar = sidebar
-        table = UITableView(frame: .zero, style: sidebar ? .insetGrouped : .grouped)
+    init(_ presentation: Presentation = .standard) {
+        self.presentation = presentation
+        table = UITableView(frame: .zero, style: .grouped)
         super.init()
         table.backgroundColor = .clear
         table.separatorStyle = sidebar ? .none : .singleLine
+        if presentation == .settings { table.separatorColor = UIColor.white.withAlphaComponent(0.055) }
         table.contentInsetAdjustmentBehavior = .never
         table.keyboardDismissMode = .interactive
         table.rowHeight = UITableView.automaticDimension
@@ -101,7 +112,10 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
     }
 
     func show(_ next: [PanelSection], preserveScroll: Bool = true) {
-        guard sections != next else { sections = next; return }
+        let currentAccent = usesReferenceStyle ? sb_panel_accent() : 0
+        guard sections != next || accent != currentAccent || metricsChanged else { sections = next; return }
+        accent = currentAccent
+        metricsChanged = false
         let position = table.contentOffset
         sections = next
         table.reloadData()
@@ -122,6 +136,41 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         return title.isEmpty ? nil : title
     }
 
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        guard usesReferenceStyle else { return UITableView.automaticDimension }
+        if sections[section].title.isEmpty { return section == 0 ? 0.01 : 18 * pointScale }
+        return UIFontMetrics(forTextStyle: .footnote).scaledValue(for: (sidebar ? 48 : 58) * pointScale)
+    }
+
+    func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
+        usesReferenceStyle ? (sidebar ? 0.01 : 17 * pointScale) : UITableView.automaticDimension
+    }
+
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        let text = sections[section].title
+        guard usesReferenceStyle && !text.isEmpty else { return nil }
+        let header = UITableViewHeaderFooterView()
+        var content = UIListContentConfiguration.groupedHeader()
+        content.text = text
+        content.textProperties.transform = .none
+        content.textProperties.font = ReferenceAppearance.font(21 * pointScale, weight: 800, textStyle: .footnote)
+        content.textProperties.color = ReferenceAppearance.secondary
+        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 3, leading: (sidebar ? 26 : 12) * pointScale, bottom: 3, trailing: 8)
+        header.contentConfiguration = content
+        header.backgroundConfiguration = .clear()
+        return header
+    }
+
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        guard usesReferenceStyle, !tableView.traitCollection.preferredContentSizeCategory.isAccessibilityCategory else {
+            return UITableView.automaticDimension
+        }
+        let row = sections[indexPath.section].rows[indexPath.row]
+        if sidebar { return max(35, (row.has(Int32(SB_PANEL_INDENTED)) ? 62 : 84) * pointScale) }
+        if row.kind == Int32(SB_PANEL_TEXT) && !row.detail.isEmpty { return UITableView.automaticDimension }
+        return max(52, 100 * pointScale)
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = sections[indexPath.section].rows[indexPath.row]
         let reuse = row.has(Int32(SB_PANEL_REORDER)) && artworkURLs != nil ? PanelArtworkCell.identifier : "Panel row"
@@ -132,9 +181,12 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         let actionable = !disabled && (row.action != nil || !row.options.isEmpty || row.kind == Int32(SB_PANEL_TOGGLE) ||
                                       row.has(Int32(SB_PANEL_ACTION_ID)))
 
-        var content = UIListContentConfiguration.subtitleCell()
-        content.text = row.title
-        content.secondaryText = row.detail.isEmpty ? nil : row.detail
+        let account = row.has(Int32(SB_PANEL_ACCOUNT))
+        let badge = row.has(Int32(SB_PANEL_BADGE))
+        let trailing = sidebar || row.has(Int32(SB_PANEL_TRAILING)) || row.kind == Int32(SB_PANEL_OPTIONS)
+        var content: UIListContentConfiguration = usesReferenceStyle && trailing ? .valueCell() : .subtitleCell()
+        content.text = account ? row.detail : row.title
+        content.secondaryText = row.detail.isEmpty || account || badge ? nil : row.detail
         content.textProperties.numberOfLines = 0
         content.secondaryTextProperties.numberOfLines = 0
         content.textProperties.color = disabled ? .secondaryLabel : destructive ? .systemRed : .label
@@ -145,11 +197,36 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
                 row.color == 0 ? table.tintColor : NativeStyle.color(row.color)
             content.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
         }
+        if usesReferenceStyle {
+            let indented = row.has(Int32(SB_PANEL_INDENTED))
+            let start = (indented ? 78 : 26) * pointScale
+            let faceSize = (sidebar ? 38 : 44) * pointScale
+            let color = disabled ? ReferenceAppearance.secondary : destructive && !account
+                ? NativeStyle.color(0xf07a7a) : ReferenceAppearance.text
+            content.textProperties.color = color
+            content.textProperties.font = ReferenceAppearance.font((indented ? 23 : 25) * pointScale,
+                                                                    weight: selected && sidebar ? 800 : account ? 700 : 600, textStyle: .body)
+            content.secondaryTextProperties.font = ReferenceAppearance.font(21 * pointScale, weight: 500, textStyle: .footnote)
+            content.secondaryTextProperties.color = ReferenceAppearance.secondary
+            content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 6, leading: start, bottom: 6, trailing: 18 * pointScale)
+            content.imageToTextPadding = (sidebar ? 14 : 26) * pointScale
+            content.image = ReferenceAppearance.icon(row.symbol, size: faceSize) ?? content.image
+            content.imageProperties.tintColor = UIColor.white.withAlphaComponent(selected ? 1 : 0.84)
+            content.imageProperties.reservedLayoutSize = CGSize(width: faceSize, height: faceSize)
+        }
         if let cell = cell as? PanelArtworkCell { cell.configure(content) }
         else { cell.contentConfiguration = content }
         cell.selectionStyle = actionable ? .default : .none
         var background = UIBackgroundConfiguration.listGroupedCell()
-        if sidebar { background.backgroundColor = selected ? table.tintColor.withAlphaComponent(0.24) : .clear }
+        if sidebar {
+            background = .clear()
+            background.backgroundColor = selected ? ReferenceAppearance.tint(accent, alpha: 0.34) : .clear
+            background.cornerRadius = 40 * pointScale
+            background.backgroundInsets = NSDirectionalEdgeInsets(top: 1.5, leading: 0, bottom: 1.5, trailing: 0)
+        } else if presentation == .settings {
+            background = settingsBackground(at: indexPath)
+            cell.separatorInset = UIEdgeInsets(top: 0, left: 96 * pointScale, bottom: 0, right: 0)
+        }
         cell.backgroundConfiguration = background
         cell.accessoryView = nil
         cell.editingAccessoryView = nil
@@ -157,6 +234,10 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         cell.showsReorderControl = row.has(Int32(SB_PANEL_REORDER))
         cell.accessibilityTraits = actionable ? .button : .staticText
         if selected && row.kind != Int32(SB_PANEL_TOGGLE) { cell.accessibilityTraits.insert(.selected) }
+        if usesReferenceStyle {
+            cell.accessibilityLabel = account ? "\(row.detail), \(row.title)" : row.title
+            cell.accessibilityValue = account || row.detail.isEmpty ? nil : row.detail
+        }
         if row.kind == Int32(SB_PANEL_TOGGLE) {
             let control = UISwitch()
             control.isOn = selected
@@ -169,10 +250,47 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
             else { cell.accessoryView = control }
         } else if row.has(Int32(SB_PANEL_CHECK)) {
             cell.accessoryType = selected ? .checkmark : .none
+        } else if presentation == .settings && actionable {
+            let accessory = UIImageView(image: ReferenceAppearance.icon(account && destructive ? "st_out" : "ph_chev", size: 22, mirrored: true))
+            accessory.tintColor = account && destructive ? NativeStyle.color(0xf07a7a) : ReferenceAppearance.secondary
+            if account {
+                accessory.frame = CGRect(x: 0, y: 0, width: 48, height: 48)
+                accessory.contentMode = .center
+                accessory.layer.cornerRadius = 24
+                accessory.backgroundColor = destructive ? ReferenceAppearance.tint(0xe54848, alpha: 0.20)
+                    : ReferenceAppearance.tint(accent, alpha: 0.35)
+            } else if badge {
+                let mark = UIView(frame: CGRect(x: 0, y: 0, width: 34, height: 22))
+                let dot = UIView(frame: CGRect(x: 1, y: 7, width: 8, height: 8))
+                dot.backgroundColor = .systemGreen
+                dot.layer.cornerRadius = 4
+                accessory.frame = CGRect(x: 12, y: 0, width: 22, height: 22)
+                mark.addSubview(dot)
+                mark.addSubview(accessory)
+                cell.accessoryView = mark
+                return cell
+            }
+            cell.accessoryView = accessory
         } else if !sidebar && actionable {
             cell.accessoryType = .disclosureIndicator
         }
         return cell
+    }
+
+    private func settingsBackground(at indexPath: IndexPath) -> UIBackgroundConfiguration {
+        let count = sections[indexPath.section].rows.count
+        let start = CGFloat(indexPath.row) / CGFloat(count)
+        let end = CGFloat(indexPath.row + 1) / CGFloat(count)
+        let surface = ReferenceGlass(top: UIColor.white.withAlphaComponent(0.11 - 0.075 * start),
+                                     bottom: UIColor.white.withAlphaComponent(0.11 - 0.075 * end),
+                                     rim: 0, radius: 28 * pointScale)
+        var corners: CACornerMask = []
+        if indexPath.row == 0 { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
+        if indexPath.row == count - 1 { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
+        surface.layer.maskedCorners = corners
+        var background = UIBackgroundConfiguration.clear()
+        background.customView = surface
+        return background
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -243,6 +361,10 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { sb_panel_activity() }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        didScroll?(max(0, scrollView.contentOffset.y + scrollView.adjustedContentInset.top))
+    }
 }
 
 @MainActor
