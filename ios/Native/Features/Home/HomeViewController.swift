@@ -137,8 +137,8 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
     }
 
     private func layoutSpotlightInset() {
-        let hasSpotlight = ordered.first?.slot == SB_HOME_SPOTLIGHT
-        let inset = hasSpotlight ? 0 : max(0, controls.frame.maxY - collection.frame.minY) + 8
+        let hasSpotlight = ordered.first.map { $0.slot == Int32(SB_HOME_SPOTLIGHT) } ?? false
+        let inset: CGFloat = hasSpotlight ? 0 : max(0, controls.frame.maxY - collection.frame.minY) + 8
         guard collection.contentInset.top != inset else { return }
         let atTop = collection.contentOffset.y <= -collection.contentInset.top + 1
         collection.contentInset.top = inset

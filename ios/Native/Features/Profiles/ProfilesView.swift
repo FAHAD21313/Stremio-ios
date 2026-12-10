@@ -290,6 +290,8 @@ private struct ProfilesView: View {
         model.action(SB_PROFILE_BACK)
     }
 
+    private let avatarNames = ["Cat", "Dog", "Bear", "Rabbit", "Fox", "Panda", "Frog", "Owl", "Penguin", "Mouse", "Pig", "Koala", "Chick", "Monster", "Alien", "Robot"]
+
     private func avatar(_ seed: UInt32, _ palette: Int32, size: CGFloat, selected: Bool = false) -> some View {
         ReferenceProfileFace(avatar: ReferenceAvatar(seed: seed, palette: palette), size: size, selected: selected)
     }
