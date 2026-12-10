@@ -3,7 +3,7 @@ import UIKit
 
 @MainActor
 enum ReferenceAppearance {
-    static let page = NativeStyle.color(0x100e16)
+    static let page = NativeStyle.color(0x0c0b11)
     static let text = NativeStyle.color(0xf5f3fa)
     static let secondary = UIColor.white.withAlphaComponent(0.54)
 
@@ -33,6 +33,27 @@ enum ReferenceAppearance {
         guard let mask = atlas.cropping(to: rect) else { return nil }
         let image = UIImage(cgImage: mask, scale: CGFloat(tile) / size, orientation: .up).withRenderingMode(.alwaysTemplate)
         return mirrored ? image.imageFlippedForRightToLeftLayoutDirection() : image
+    }
+
+    static func pill(_ title: String, selected: Bool = false, unit: CGFloat, icon: UIImage? = nil) -> UIButton.Configuration {
+        var pill = UIButton.Configuration.plain()
+        pill.title = title
+        pill.image = icon
+        pill.imagePadding = 6 * unit
+        pill.cornerStyle = .capsule
+        pill.titleLineBreakMode = .byTruncatingTail
+        pill.baseForegroundColor = selected ? page : text
+        pill.background.backgroundColor = selected ? text : UIColor.black.withAlphaComponent(0.27)
+        pill.background.strokeColor = UIColor.white.withAlphaComponent(selected ? 0.16 : 0.11)
+        pill.background.strokeWidth = 0.75
+        pill.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 24 * unit, bottom: 8, trailing: 24 * unit)
+        let type = font(25 * unit, weight: 700, textStyle: .subheadline)
+        pill.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
+            var attributes = input
+            attributes.font = type
+            return attributes
+        }
+        return pill
     }
 
     static func tint(_ swatch: UInt32, alpha: CGFloat) -> UIColor {

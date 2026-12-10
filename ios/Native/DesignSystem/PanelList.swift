@@ -31,6 +31,7 @@ struct PanelRow: Equatable {
     var key: String = ""
     var options: [PanelOption] = []
     var action: SBPanelAction?
+    var avatar: ReferenceAvatar?
 
     func has(_ flag: Int32) -> Bool { flags & flag != 0 }
 
@@ -38,7 +39,7 @@ struct PanelRow: Equatable {
         lhs.kind == rhs.kind && lhs.flags == rhs.flags && lhs.title == rhs.title &&
         lhs.detail == rhs.detail && lhs.symbol == rhs.symbol && lhs.color == rhs.color &&
         lhs.argument == rhs.argument && lhs.key == rhs.key && lhs.options == rhs.options &&
-        (lhs.action == nil) == (rhs.action == nil)
+        lhs.avatar == rhs.avatar && (lhs.action == nil) == (rhs.action == nil)
     }
 }
 
@@ -61,6 +62,9 @@ final class PanelSnapshot {
         var row = PanelRow(kind: item.kind, flags: item.flags, title: panelString(item.title),
                            detail: panelString(item.detail), symbol: panelString(item.symbol),
                            color: item.color, argument: item.argument, key: panelString(item.key), action: item.action)
+        if row.has(Int32(SB_PANEL_PROFILE)) {
+            row.avatar = ReferenceAvatar(seed: item.avatar_seed, palette: item.avatar_palette)
+        }
         if let options = item.options, item.option_count > 0 {
             row.options = (0..<Int(item.option_count)).map { index in
                 let option = options[index]
@@ -109,6 +113,7 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         table.delegate = self
         table.register(UITableViewCell.self, forCellReuseIdentifier: "Panel row")
         table.register(PanelArtworkCell.self, forCellReuseIdentifier: PanelArtworkCell.identifier)
+        table.register(ReferenceAvatarCell.self, forCellReuseIdentifier: ReferenceAvatarCell.identifier)
     }
 
     func show(_ next: [PanelSection], preserveScroll: Bool = true) {
@@ -173,7 +178,10 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = sections[indexPath.section].rows[indexPath.row]
-        let reuse = row.has(Int32(SB_PANEL_REORDER)) && artworkURLs != nil ? PanelArtworkCell.identifier : "Panel row"
+        let reuse: String
+        if row.has(Int32(SB_PANEL_REORDER)) && artworkURLs != nil { reuse = PanelArtworkCell.identifier }
+        else if usesReferenceStyle && row.avatar != nil { reuse = ReferenceAvatarCell.identifier }
+        else { reuse = "Panel row" }
         let cell = tableView.dequeueReusableCell(withIdentifier: reuse, for: indexPath)
         let selected = row.has(Int32(SB_PANEL_SELECTED))
         let destructive = row.has(Int32(SB_PANEL_DESTRUCTIVE))
@@ -216,6 +224,9 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         }
         if let cell = cell as? PanelArtworkCell { cell.configure(content) }
         else { cell.contentConfiguration = content }
+        if let cell = cell as? ReferenceAvatarCell, let avatar = row.avatar {
+            cell.show(avatar, size: (sidebar ? 56 : 52) * pointScale, padding: (sidebar ? 11 : 21) * pointScale, content: content)
+        }
         cell.selectionStyle = actionable ? .default : .none
         var background = UIBackgroundConfiguration.listGroupedCell()
         if sidebar {
@@ -250,6 +261,10 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
             else { cell.accessoryView = control }
         } else if row.has(Int32(SB_PANEL_CHECK)) {
             cell.accessoryType = selected ? .checkmark : .none
+        } else if sidebar && row.avatar != nil && row.symbol == "lock.circle" {
+            let lock = UIImageView(image: ReferenceAppearance.icon("pf_lock", size: 16))
+            lock.tintColor = ReferenceAppearance.secondary
+            cell.accessoryView = lock
         } else if presentation == .settings && actionable {
             let accessory = UIImageView(image: ReferenceAppearance.icon(account && destructive ? "st_out" : "ph_chev", size: 22, mirrored: true))
             accessory.tintColor = account && destructive ? NativeStyle.color(0xf07a7a) : ReferenceAppearance.secondary

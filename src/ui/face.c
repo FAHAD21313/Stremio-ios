@@ -6,6 +6,12 @@
 #include <math.h>
 #include <string.h>
 
+#if defined(SB_IOS) && defined(__APPLE__)
+#include "phone/ios/native_face_art.inc"
+#else
+#define FACE_RENDER_LOCAL
+#endif
+
 /* twelve disc colours for a dark page, none neon: light ones and deep ones, so every character reads on some */
 static const uint32_t PAL[FACE_PALETTES] = { /* (the first twelve keep their places: profiles already made point at them) */
   0xffF3E6D0, /* cream */ 0xffF6B89A, /* peach */ 0xffE7B3B0, /* rose */  0xffCDBDEB, /* lilac */
@@ -19,7 +25,7 @@ void face_colors(int pal, uint32_t *g, uint32_t *f) { pal = ((pal % FACE_PALETTE
 uint32_t face_glow(unsigned seed, int pal) { (void)seed; uint32_t g; face_colors(pal, &g, NULL); return g; }
 int face_kind(unsigned seed) { return (int)(seed % FACE_KINDS); }
 void face_cache_clear(void) {}
-static double T; /* the faces' clock */
+static FACE_RENDER_LOCAL double T; /* the faces' clock */
 void face_tick(float dt) { T += dt > 0.1f ? 0.1f : dt; }
 
 /* ---- drawing in disc units, as an illustrator paints: every form is laid down in its local colour with a gradient to a
@@ -29,14 +35,14 @@ void face_tick(float dt) { T += dt > 0.1f ? 0.1f : dt; }
    as a group: all their edges first, a little larger and in a deep tone of their own colour, then all their fills, so
    the group has one continuous inked line and no seams inside. Shapes only (one shader, one batch): circles, rounded
    boxes and soft boxes. Three levels of detail by size (LV): a small face keeps its forms and drops its texture. ---- */
-static float CX, CY, R, INK, KM = 1; static int LV, PASS = 2; /* LV 2: d >= 260, 1: 150..260, 0: smaller. PASS 0: a group's edges, else fills */
+static FACE_RENDER_LOCAL float CX, CY, R, INK, KM = 1; static FACE_RENDER_LOCAL int LV, PASS = 2; /* LV 2: d >= 260, 1: 150..260, 0: smaller. PASS 0: a group's edges, else fills */
 #define INKED for (PASS = 0; PASS < 2; PASS++)
 #define PI 3.14159265f
 #define DARK 0xff35232Eu
 #define WHITE 0xffFFFFFFu
 #define PINK 0xffF4A3B4u
 #define SHADE 0xff3A2150u /* the colour of a shade: a deep violet, never black */
-static float OPEN, LX, LY;
+static FACE_RENDER_LOCAL float OPEN, LX, LY;
 static float U(float u) { return CX + u * R; }
 static float V(float v) { return CY + v * R; }
 static uint32_t fade(uint32_t c, float k) { return col_alpha(c, k); }
@@ -46,7 +52,7 @@ static uint32_t lit(uint32_t c, float k) { float r = (c >> 16) & 255, g = (c >> 
 static uint32_t shd(uint32_t c, float k) { return col_mix(c, mul(c, 0.58f, 0.40f, 0.62f), k); } /* towards its own cool shadow */
 static uint32_t ink(uint32_t c) { return mul(c, 0.56f, 0.42f, 0.50f); }                         /* the edge: a deep tone of the colour */
 /* the group's paint: a gradient down the whole group (v0..v1), so its pieces join without a seam */
-static uint32_t GT, GB, GI; static float G0, G1;
+static FACE_RENDER_LOCAL uint32_t GT, GB, GI; static FACE_RENDER_LOCAL float G0, G1;
 #define FLAT 0.42f /* how much of the painted shading stays: a touch of Android's flat design (1 = fully painted) */
 static uint32_t pop(uint32_t c) { float r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255, m = (r + g + b) / 3; r = m + (r - m) * 1.18f; g = m + (g - m) * 1.18f; b = m + (b - m) * 1.18f; /* a little more colour, a little more light */
   r = r * 1.06f + 6; g = g * 1.06f + 6; b = b * 1.06f + 6; return (c & 0xff000000u) | ((uint32_t)(r > 255 ? 255 : r < 0 ? 0 : r) << 16) | ((uint32_t)(g > 255 ? 255 : g < 0 ? 0 : g) << 8) | (uint32_t)(b > 255 ? 255 : b < 0 ? 0 : b); }
@@ -292,3 +298,30 @@ void face_draw(unsigned seed, int pal, float cx, float cy, float d, const FaceLi
   character(kind, ph);
   gfx_live_shapes(lv); if (alpha < 1) gfx_opacity_pop();
 }
+
+#if defined(SB_IOS) && defined(__APPLE__)
+CGImageRef sb_profile_image_create(uint32_t seed, int palette, int pixels, int detail) {
+  if (pixels < 2 || pixels > 512 || face_bitmap) return NULL;
+  face_space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  if (!face_space) return NULL;
+  face_bitmap = CGBitmapContextCreate(NULL, pixels, pixels, 8, 0, face_space, kCGImageAlphaPremultipliedLast);
+  if (!face_bitmap) { CGColorSpaceRelease(face_space); face_space = NULL; return NULL; }
+
+  float diameter = detail > 1 ? 260 : detail > 0 ? 160 : 56;
+  float scale = pixels / diameter;
+  CGContextTranslateCTM(face_bitmap, 0, pixels);
+  CGContextScaleCTM(face_bitmap, scale, -scale);
+  const FaceLife still = { 0 };
+  /* Sample the artwork at an open-eyed part of each character's animation. */
+  float phase = (float)(face_kind(seed) * 1.37 + fmod(diameter * 0.01, 6.28));
+  T = 1.7 - fmod(1.3f * phase, 4.3);
+  if (T < 0) T += 4.3;
+  face_draw(seed, palette, diameter / 2, diameter / 2, diameter, &still, 1);
+  CGImageRef result = CGBitmapContextCreateImage(face_bitmap);
+  CGContextRelease(face_bitmap);
+  CGColorSpaceRelease(face_space);
+  face_bitmap = NULL;
+  face_space = NULL;
+  return result;
+}
+#endif

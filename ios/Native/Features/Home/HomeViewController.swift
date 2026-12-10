@@ -31,7 +31,11 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
     private let chrome = NativePageChrome(leadingSymbol: "person.crop.circle", leadingLabel: "Settings", onBack: {
         sb_panel_navigate(Int32(SB_NAV_SETTINGS), 0)
     })
-    private let filters = UISegmentedControl()
+    private let controls = UIStackView()
+    private var filterButtons: [UIButton] = []
+    private var filterStyle: [String] = []
+    private var selection: Int32 = -1
+    private var filterUnit: CGFloat = 0
     private let categories = UIButton(type: .system)
     private let cast = NativeCastTray(frame: .zero)
     private let notice = NativePageNotice()
@@ -56,28 +60,31 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
     override func viewDidLoad() {
         super.viewDidLoad()
         view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(red: 15 / 255, green: 12 / 255, blue: 24 / 255, alpha: 1)
+        view.backgroundColor = ReferenceAppearance.page
         chrome.select(0)
-        for (index, title) in ["All", "Series", "Movies"].enumerated() {
-            filters.insertSegment(withTitle: panelText(title), at: index, animated: false)
+        chrome.title.isHidden = true
+        for index in 0..<3 {
+            let button = UIButton(type: .system)
+            button.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                let next = self.selection == Int32(index) ? 0 : Int32(index)
+                sb_home_filter(next)
+                self.nextRead = 0
+                self.refresh()
+            }, for: .touchUpInside)
+            filterButtons.append(button)
+            controls.addArrangedSubview(button)
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 38).isActive = true
         }
-        filters.selectedSegmentIndex = 0
-        filters.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            sb_home_filter(Int32(self.filters.selectedSegmentIndex))
-            self.nextRead = 0
-            self.refresh()
-        }, for: .valueChanged)
-        var categoryStyle = UIButton.Configuration.tinted()
-        categoryStyle.title = panelText("Categories")
-        categoryStyle.cornerStyle = .capsule
-        categories.configuration = categoryStyle
         categories.showsMenuAsPrimaryAction = true
-        let controls = UIStackView(arrangedSubviews: [filters, categories, loading])
+        controls.addArrangedSubview(categories)
+        loading.hidesWhenStopped = true
+        loading.isUserInteractionEnabled = false
         controls.spacing = 8
         controls.alignment = .center
+        controls.distribution = .fillProportionally
+        controls.setContentHuggingPriority(.required, for: .horizontal)
         categories.setContentHuggingPriority(.required, for: .horizontal)
-        categories.setContentCompressionResistancePriority(.required, for: .horizontal)
         let footer = UIStackView(arrangedSubviews: [cast, chrome.tabs])
         footer.axis = .vertical
         footer.spacing = 4
@@ -94,12 +101,10 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
         setUpDataSource()
 
         let safe = view.safeAreaLayoutGuide
-        for child in [chrome.header, controls, collection, footer, notice] {
+        for child in [collection, chrome.header, controls, loading, footer, notice] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
-        let controlsWidth = controls.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -24)
-        controlsWidth.priority = .defaultHigh
         let footerWidth = footer.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -24)
         footerWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -108,9 +113,11 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
             chrome.header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
             controls.topAnchor.constraint(equalTo: chrome.header.bottomAnchor, constant: 4),
             controls.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            controls.widthAnchor.constraint(lessThanOrEqualToConstant: 460), controlsWidth,
+            controls.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -18),
+            loading.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            loading.centerYAnchor.constraint(equalTo: collection.centerYAnchor),
             controls.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            collection.topAnchor.constraint(equalTo: controls.bottomAnchor, constant: 8),
+            collection.topAnchor.constraint(equalTo: safe.topAnchor),
             collection.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -4),
             collection.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             collection.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
@@ -122,6 +129,20 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
             notice.widthAnchor.constraint(equalTo: footer.widthAnchor, multiplier: 0.93),
             notice.heightAnchor.constraint(greaterThanOrEqualToConstant: 38)
         ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        layoutSpotlightInset()
+    }
+
+    private func layoutSpotlightInset() {
+        let hasSpotlight = ordered.first?.slot == SB_HOME_SPOTLIGHT
+        let inset = hasSpotlight ? 0 : max(0, controls.frame.maxY - collection.frame.minY) + 8
+        guard collection.contentInset.top != inset else { return }
+        let atTop = collection.contentOffset.y <= -collection.contentInset.top + 1
+        collection.contentInset.top = inset
+        if atTop { collection.contentOffset.y = -inset }
     }
 
     override func didReceiveMemoryWarning() {
@@ -148,8 +169,7 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
         }
         let direction: UISemanticContentAttribute = i18n_rtl() != 0 ? .forceRightToLeft : .forceLeftToRight
         if view.semanticContentAttribute != direction { view.semanticContentAttribute = direction }
-        filters.selectedSegmentIndex = Int(state.filter)
-        chrome.title.text = panelText("Home")
+        updateFilters(state.filter)
         chrome.updateLabels()
         refreshMenus()
         let capacity = sectionBuffer.count
@@ -190,6 +210,24 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
         return true
     }
 
+    private func updateFilters(_ selected: Int32) {
+        let width = view.window?.bounds.width ?? view.bounds.width
+        let unit = ReferenceAppearance.pointsPerUnit(width: width)
+        let titles = ["All", "Series", "Movies", "Categories"].map(panelText)
+        guard selection != selected || filterUnit != unit || filterStyle != titles else { return }
+        selection = selected
+        filterUnit = unit
+        filterStyle = titles
+        for (index, button) in filterButtons.enumerated() {
+            let active = Int32(index) == selected
+            button.isHidden = index == 0 && selected == 0
+            button.configuration = ReferenceAppearance.pill(titles[index], selected: active, unit: unit)
+            if active { button.accessibilityTraits.insert(.selected) }
+            else { button.accessibilityTraits.remove(.selected) }
+        }
+        categories.configuration = ReferenceAppearance.pill(titles[3], unit: unit)
+    }
+
     private func refreshMenus() {
         let titles = (0..<sb_home_category_count()).map { panelString(sb_home_category_title($0)) }
         if titles != categoryTitles || categories.menu == nil {
@@ -226,6 +264,7 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
     private func apply(_ next: [Shelf]) {
         let old = shelves
         ordered = next
+        layoutSpotlightInset()
         shelves = Dictionary(uniqueKeysWithValues: next.map { ($0.slot, $0) })
         var snapshot = NSDiffableDataSourceSnapshot<Int32, Content>()
         let visible = collection.indexPathsForVisibleItems.compactMap(data.itemIdentifier(for:))
@@ -259,11 +298,18 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
             let shelf = self.ordered[index]
             let width = environment.container.effectiveContentSize.width
             let spotlight = shelf.slot == SB_HOME_SPOTLIGHT
+            let viewport = self.view.window?.bounds.size ?? self.view.bounds.size
+            let unit = ReferenceAppearance.pointsPerUnit(width: viewport.width)
+            let tablet = sb_sidebar_available() != 0
+            let landscape = viewport.width > viewport.height
             let itemWidth: NSCollectionLayoutDimension
             let height: CGFloat
             if spotlight {
                 itemWidth = .fractionalWidth(1)
-                height = min(440, max(290, width * 0.54))
+                if tablet && landscape { height = max(260, viewport.height * 0.62) }
+                else if tablet { height = max(300, max(viewport.height * 0.53, width * 9 / 16)) }
+                else if landscape { height = max(245, viewport.height * 0.74) }
+                else { height = max(245, width * 1.02) }
             } else if shelf.slot == SB_HOME_CONTINUE || shelf.slot == SB_HOME_UPCOMING {
                 itemWidth = .absolute(width > 650 ? 250 : 198)
                 height = width > 650 ? 152 : 128
@@ -279,8 +325,10 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: size, subitems: [item])
             let section = NSCollectionLayoutSection(group: group)
             section.orthogonalScrollingBehavior = spotlight ? .none : .continuous
-            section.interGroupSpacing = 10
-            section.contentInsets = .init(top: 0, leading: 12, bottom: 18, trailing: 12)
+            section.interGroupSpacing = 14 * unit
+            section.contentInsets = spotlight
+                ? .init(top: 0, leading: 0, bottom: 14 * unit, trailing: 0)
+                : .init(top: 0, leading: 28 * unit, bottom: 26 * unit, trailing: 28 * unit)
             if !spotlight {
                 let titleSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(48))
                 section.boundarySupplementaryItems = [.init(layoutSize: titleSize,

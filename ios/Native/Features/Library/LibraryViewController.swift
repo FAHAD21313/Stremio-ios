@@ -15,7 +15,12 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
     })
     private let filterScroller = UIScrollView()
     private let filters = UIStackView()
+    private let heading = UILabel()
     private let order = UIButton(type: .system)
+    private var regularConstraints: [NSLayoutConstraint] = []
+    private var compactConstraints: [NSLayoutConstraint] = []
+    private var wide = false
+    private var unit: CGFloat = 0.57
     private let tray = NativeCastTray(frame: .zero)
     private let notice = NativePageNotice()
     private let empty = UILabel()
@@ -35,8 +40,16 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
     override func viewDidLoad() {
         super.viewDidLoad()
         view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(red: 15 / 255, green: 12 / 255, blue: 24 / 255, alpha: 1)
+        view.backgroundColor = ReferenceAppearance.page
         chrome.select(1)
+        chrome.title.isHidden = true
+        heading.text = panelText("Library")
+        heading.textColor = ReferenceAppearance.text
+        heading.font = ReferenceAppearance.font(56 * unit, weight: 900, textStyle: .largeTitle)
+        heading.textAlignment = .center
+        heading.adjustsFontSizeToFitWidth = true
+        heading.minimumScaleFactor = 0.62
+        heading.accessibilityTraits = .header
 
         filters.spacing = 7
         filterScroller.showsHorizontalScrollIndicator = false
@@ -82,26 +95,37 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
         footer.axis = .vertical
         footer.spacing = 6
         let safeArea = view.safeAreaLayoutGuide
-        for child in [chrome.header, filterScroller, order, grid, empty, footer, notice] {
+        for child in [grid, chrome.header, filterScroller, heading, order, empty, footer, notice] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
         let footerWidth = footer.widthAnchor.constraint(equalTo: safeArea.widthAnchor, constant: -24)
         footerWidth.priority = .defaultHigh
+        regularConstraints = [
+            filterScroller.topAnchor.constraint(equalTo: chrome.header.bottomAnchor, constant: 7),
+            heading.topAnchor.constraint(equalTo: filterScroller.bottomAnchor, constant: 22),
+            grid.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -4)
+        ]
+        compactConstraints = [
+            filterScroller.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -6),
+            heading.topAnchor.constraint(equalTo: chrome.header.bottomAnchor, constant: 16),
+            grid.bottomAnchor.constraint(equalTo: filterScroller.topAnchor, constant: -5)
+        ]
+        NSLayoutConstraint.activate(compactConstraints)
         NSLayoutConstraint.activate([
             chrome.header.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: 4),
             chrome.header.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 8),
             chrome.header.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -8),
-            filterScroller.topAnchor.constraint(equalTo: chrome.header.bottomAnchor, constant: 7),
             filterScroller.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
             filterScroller.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
-            order.topAnchor.constraint(equalTo: filterScroller.bottomAnchor, constant: 5),
+            heading.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
+            heading.widthAnchor.constraint(lessThanOrEqualTo: safeArea.widthAnchor, constant: -32),
+            order.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 1),
             order.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
             order.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             grid.topAnchor.constraint(equalTo: order.bottomAnchor, constant: 8),
             grid.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
             grid.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
-            grid.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -4),
             empty.centerYAnchor.constraint(equalTo: grid.centerYAnchor),
             empty.centerXAnchor.constraint(equalTo: grid.centerXAnchor),
             empty.widthAnchor.constraint(lessThanOrEqualTo: grid.widthAnchor, multiplier: 0.8),
@@ -125,6 +149,15 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
         grid.addGestureRecognizer(rightClick)
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let next = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        guard abs(next - unit) > 0.005 else { return }
+        unit = next
+        heading.font = ReferenceAppearance.font(56 * unit, weight: 900, textStyle: .largeTitle)
+        if loaded { refreshFilters() }
+    }
+
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         artwork.clear()
@@ -132,7 +165,13 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
     }
 
     func refresh() {
-        chrome.showSidebar(sb_sidebar_available() != 0)
+        let regular = sb_sidebar_available() != 0
+        if regular != wide {
+            NSLayoutConstraint.deactivate(wide ? regularConstraints : compactConstraints)
+            wide = regular
+            NSLayoutConstraint.activate(wide ? regularConstraints : compactConstraints)
+        }
+        chrome.showSidebar(regular)
         chrome.updateDownloadActivity()
         tray.update()
         notice.update()
@@ -143,7 +182,7 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
         let needsReload = !loaded || needsArtwork || next.revision != state.revision || next.count != state.count ||
             nextAccent != accent || nextRTL != rtl
         let layoutChanged = next.columns != state.columns || next.margin != state.margin || next.gap != state.gap
-        let controlsChanged = needsReload || next.order != state.order || next.signed_in != state.signed_in
+        let controlsChanged = needsReload || next.order != state.order || next.signed_in != state.signed_in || next.total != state.total
         state = next
         if layoutChanged { grid.collectionViewLayout.invalidateLayout() }
         if controlsChanged {
@@ -151,7 +190,7 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
             rtl = nextRTL
             view.tintColor = NativeStyle.color(accent)
             view.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
-            chrome.title.text = panelText("Library")
+            heading.text = panelText("Library")
             chrome.updateLabels()
             refreshFilters()
             empty.isHidden = state.count > 0
@@ -195,22 +234,19 @@ private final class LibraryViewController: UIViewController, UICollectionViewDat
             var count: Int32 = 0
             var selected: Int32 = 0
             let name = panelString(sb_library_filter_title(Int32(i), &count, &selected))
-            var button = selected != 0 ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
-            button.title = "\(name)  \(count)"
-            button.cornerStyle = .capsule
-            button.baseBackgroundColor = selected != 0 ? .white : NativeStyle.surface
-            button.baseForegroundColor = selected != 0 ? .black : .label
-            chip.configuration = button
+            chip.configuration = ReferenceAppearance.pill("\(name)  \(count)", selected: selected != 0, unit: unit)
             if selected != 0 { chip.accessibilityTraits.insert(.selected) }
             else { chip.accessibilityTraits.remove(.selected) }
         }
-        var configuration = UIButton.Configuration.plain()
-        configuration.image = UIImage(systemName: "line.3.horizontal.decrease")
-        configuration.imagePadding = 6
-        configuration.title = panelString(sb_library_order_title(state.order))
+        let count = panelCountedText("{n} titles", ("n", Int(state.total)))
+        let sort = panelString(sb_library_order_title(state.order))
+        let sortIcon = ReferenceAppearance.icon("lib_sort", size: 30 * unit) ?? UIImage(systemName: "line.3.horizontal.decrease")
+        var configuration = ReferenceAppearance.pill("\(count)  ·  \(sort)", unit: unit, icon: sortIcon)
+        configuration.background.backgroundColor = UIColor.white.withAlphaComponent(0.055)
+        configuration.background.backgroundInsets = NSDirectionalEdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 0)
         order.configuration = configuration
         order.accessibilityLabel = panelText("Order")
-        order.accessibilityValue = configuration.title
+        order.accessibilityValue = sort
         order.menu = UIMenu(title: panelText("Order"), children: (0..<sb_library_order_count()).map { i in
             UIAction(title: panelString(sb_library_order_title(i)), state: state.order == i ? .on : .off) { _ in
                 sb_library_activity()

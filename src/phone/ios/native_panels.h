@@ -7,7 +7,7 @@ enum { SB_PANEL_SECTION, SB_PANEL_LINK, SB_PANEL_TOGGLE, SB_PANEL_OPTIONS, SB_PA
 enum {
   SB_PANEL_SELECTED = 1, SB_PANEL_DESTRUCTIVE = 2, SB_PANEL_DISABLED = 4,
   SB_PANEL_CHECK = 8, SB_PANEL_INDENTED = 16, SB_PANEL_REORDER = 32, SB_PANEL_ACTION_ID = 64,
-  SB_PANEL_TRAILING = 128, SB_PANEL_ACCOUNT = 256, SB_PANEL_BADGE = 512
+  SB_PANEL_TRAILING = 128, SB_PANEL_ACCOUNT = 256, SB_PANEL_BADGE = 512, SB_PANEL_PROFILE = 1024
 };
 enum { SB_NAV_TAB, SB_NAV_TV, SB_NAV_SIDEBAR, SB_NAV_BACK, SB_NAV_SETTINGS };
 
@@ -23,12 +23,15 @@ typedef struct {
   const char *key;
   const SBPanelOption *options;
   int option_count;
+  uint32_t avatar_seed;
+  int avatar_palette;
 } SBPanelRow;
 
 /* Snapshot strings are borrowed only during emit. The existing C app owns its state on the main thread. */
 typedef void (*SBPanelEmit)(void *, const SBPanelRow *);
 void sb_sidebar_snapshot(SBPanelEmit emit, void *context);
 void sb_profiles_snapshot(SBPanelEmit emit, void *context);
+int sb_active_profile_avatar(uint32_t *seed, int *palette);
 const char *sb_native_notice(void);
 typedef struct {
   int active, loading, playing, live;

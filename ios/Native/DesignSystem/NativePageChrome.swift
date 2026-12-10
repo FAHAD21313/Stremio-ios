@@ -42,6 +42,8 @@ final class NativePageChrome {
     private var translated: [String] = []
     private var lastWidth: CGFloat = 0
     private var lastCategory: UIContentSizeCategory?
+    private var activeAvatar: ReferenceAvatar?
+    private var avatarImage: UIImage?
 
     init(leadingSymbol: String = "chevron.backward", leadingLabel: String = "Back",
          onBack: @escaping () -> Void = { sb_panel_navigate(Int32(SB_NAV_BACK), 0) },
@@ -241,6 +243,7 @@ final class NativePageChrome {
             button.configuration = Self.controlConfiguration(icon, fallback: fallback, size: 52 * unit)
             circle(button, enabled: wide)
         }
+        updateAvatarImage()
         renderTabs(font)
     }
 
@@ -284,6 +287,32 @@ final class NativePageChrome {
         downloadIndicator.isHidden = !running
         destinations[2].accessibilityValue = running ? panelText("Downloading") : nil
         updateGeometry()
+        if leadingName == "ph_user" { refreshAvatar() }
+    }
+
+    private func refreshAvatar() {
+        var seed: UInt32 = 0
+        var palette: Int32 = 0
+        let next = sb_active_profile_avatar(&seed, &palette) == 0 ? nil : ReferenceAvatar(seed: seed, palette: palette)
+        guard activeAvatar != next else { return }
+        activeAvatar = next
+        avatarImage = nil
+        if let next {
+            ReferenceAvatarImages.load(next) { [weak self] image in
+                guard let self, self.activeAvatar == next else { return }
+                self.avatarImage = image
+                self.updateAvatarImage()
+            }
+        } else {
+            back.configuration?.image = ReferenceAppearance.icon(leadingName, size: 52 * unit)
+                ?? UIImage(systemName: leadingFallback)
+        }
+    }
+
+    private func updateAvatarImage() {
+        guard let mask = avatarImage?.cgImage else { return }
+        back.configuration?.image = UIImage(cgImage: mask, scale: CGFloat(mask.width) / (68 * unit), orientation: .up)
+            .withRenderingMode(.alwaysOriginal)
     }
 
     func setLeadingMenu(_ menu: UIMenu?) {

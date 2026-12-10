@@ -9,7 +9,7 @@ private final class SidebarViewController: UIViewController {
                                          rim: 0.19, radius: 22)
     private let markSurface = ReferenceGlass(top: NativeStyle.color(0x7b66ff), bottom: NativeStyle.color(0x553fe0),
                                              rim: 0, capsule: true)
-    private let title = UILabel()
+    private let heading = UILabel()
     private var width: NSLayoutConstraint?
     private var unit: CGFloat = 0.57
     private let shade = UIControl()
@@ -37,12 +37,12 @@ private final class SidebarViewController: UIViewController {
         drawer.layer.shadowOffset = CGSize(width: 0, height: 5)
         drawer.tintColor = UIColor(red: 0.77, green: 0.69, blue: 1, alpha: 1)
 
-        title.text = "Stremio Origin"
-        title.textColor = ReferenceAppearance.text
-        title.font = ReferenceAppearance.font(25 * unit, weight: 800, textStyle: .headline)
-        title.adjustsFontSizeToFitWidth = true
-        title.minimumScaleFactor = 0.7
-        title.accessibilityTraits = .header
+        heading.text = "Stremio Origin"
+        heading.textColor = ReferenceAppearance.text
+        heading.font = ReferenceAppearance.font(25 * unit, weight: 800, textStyle: .headline)
+        heading.adjustsFontSizeToFitWidth = true
+        heading.minimumScaleFactor = 0.7
+        heading.accessibilityTraits = .header
         let mark = UIImageView(image: ReferenceAppearance.icon("p_play", size: 16))
         mark.tintColor = .white
         mark.contentMode = .center
@@ -55,7 +55,7 @@ private final class SidebarViewController: UIViewController {
         close.configuration?.background.strokeColor = UIColor.white.withAlphaComponent(0.19)
         close.configuration?.background.strokeWidth = 0.75
         close.configuration?.cornerStyle = .capsule
-        let header = UIStackView(arrangedSubviews: [close, markSurface, title])
+        let header = UIStackView(arrangedSubviews: [close, markSurface, heading])
         header.alignment = .center
         header.spacing = 8
         header.setCustomSpacing(11, after: close)
@@ -116,7 +116,7 @@ private final class SidebarViewController: UIViewController {
         if abs(scale - unit) > 0.005 {
             unit = scale
             list.pointScale = scale
-            title.font = ReferenceAppearance.font(25 * scale, weight: 800, textStyle: .headline)
+            heading.font = ReferenceAppearance.font(25 * scale, weight: 800, textStyle: .headline)
             refreshAt = 0
         }
         drawer.layer.shadowPath = UIBezierPath(roundedRect: drawer.bounds, cornerRadius: 22).cgPath

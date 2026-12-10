@@ -806,6 +806,14 @@ static void sidebar_row(SBPanelEmit emit, void *context, const char *title, cons
                             .title = title, .detail = detail, .symbol = symbol, .color = color,
                             .action = action, .argument = index});
 }
+int sb_active_profile_avatar(uint32_t *seed, int *palette) {
+  const Profile *profile = profiles_on() ? profiles_get(profiles_active()) : NULL;
+  if (!profile || !seed || !palette) return 0;
+  *seed = profile->seed;
+  *palette = profile->pal;
+  return 1;
+}
+
 void sb_profiles_snapshot(SBPanelEmit emit, void *context) {
   if (profiles_on() && profiles_count() > 0) {
     sidebar_row(emit, context, T("Profiles"), NULL, NULL, 0, 0, NULL, 0);
@@ -813,8 +821,11 @@ void sb_profiles_snapshot(SBPanelEmit emit, void *context) {
       const Profile *p = profiles_at(i);
       if (!p) continue;
       char name[64]; profiles_short(p->name, name, sizeof name);
-      sidebar_row(emit, context, name, NULL, profiles_locked(p->id) ? "lock.circle" : "person.crop.circle",
-                  face_glow(p->seed, p->pal), !strcmp(p->id, profiles_active()) ? SB_PANEL_SELECTED : 0, side_prof, i);
+      emit(context, &(SBPanelRow){.kind = SB_PANEL_LINK, .title = name,
+        .flags = SB_PANEL_PROFILE | (!strcmp(p->id, profiles_active()) ? SB_PANEL_SELECTED : 0),
+        .symbol = profiles_locked(p->id) ? "lock.circle" : "person.crop.circle",
+        .color = face_glow(p->seed, p->pal), .action = side_prof, .argument = i,
+        .avatar_seed = p->seed, .avatar_palette = p->pal});
     }
   }
 }

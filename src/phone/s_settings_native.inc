@@ -172,7 +172,9 @@ static void panel_main(SettingsRows rows) {
     char name[64] = "";
     if (p) profiles_short(p->name, name, sizeof name);
     panel_section(rows, NULL);
-    panel_row(rows, SB_PANEL_LINK, SB_PANEL_TRAILING, T("Profiles"), name, "ph_user", page_act, P_PROF);
+    rows.emit(rows.context, &(SBPanelRow){.kind = SB_PANEL_LINK, .title = T("Profiles"), .detail = name,
+      .flags = SB_PANEL_TRAILING | (p ? SB_PANEL_PROFILE : 0), .symbol = "ph_user", .action = page_act,
+      .argument = P_PROF, .avatar_seed = p ? p->seed : 0, .avatar_palette = p ? p->pal : 0});
   }
   panel_section(rows, T("Watch"));
   panel_page(rows, T("Playback"), NULL, "st_play", P_PLAY);
@@ -368,7 +370,8 @@ static void panel_profiles(SettingsRows rows) {
     if (!p) continue;
     char name[64]; profiles_short(p->name, name, sizeof name);
     int on = !strcmp(p->id, profiles_active());
-    rows.emit(rows.context, &(SBPanelRow){.kind = SB_PANEL_LINK, .title = name, .flags = on ? SB_PANEL_SELECTED : 0,
+    rows.emit(rows.context, &(SBPanelRow){.kind = SB_PANEL_LINK, .title = name, .flags = SB_PANEL_PROFILE | (on ? SB_PANEL_SELECTED : 0),
+      .avatar_seed = p->seed, .avatar_palette = p->pal,
       .symbol = profiles_locked(p->id) ? "lock.circle" : "person.crop.circle", .color = face_glow(p->seed, p->pal),
       .action = prof_edit, .argument = i});
   }

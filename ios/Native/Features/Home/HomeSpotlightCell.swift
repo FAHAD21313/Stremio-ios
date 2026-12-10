@@ -144,6 +144,12 @@ final class HomeSpotlightCell: UICollectionViewCell, UICollectionViewDataSource,
 @MainActor
 private final class SpotlightCover: UICollectionViewCell {
     private let art = UIImageView()
+    private let details = UIStackView()
+    private var detailWidth: NSLayoutConstraint?
+    private var detailLeading: NSLayoutConstraint?
+    private var detailCenter: NSLayoutConstraint?
+    private var logoHeight: NSLayoutConstraint?
+    private var typographyWidth: CGFloat = 0
     private let logo = UIImageView()
     private let scrim = CAGradientLayer()
     private let name = UILabel()
@@ -158,13 +164,13 @@ private final class SpotlightCover: UICollectionViewCell {
         isAccessibilityElement = true
         accessibilityTraits = .button
         contentView.clipsToBounds = true
-        contentView.layer.cornerRadius = 16
-        contentView.backgroundColor = NativeStyle.surface
+        contentView.backgroundColor = ReferenceAppearance.page
         art.contentMode = .scaleAspectFill
         logo.contentMode = .scaleAspectFit
         logo.isHidden = true
-        scrim.colors = [UIColor.black.withAlphaComponent(0.05).cgColor, UIColor.black.withAlphaComponent(0.9).cgColor]
-        scrim.locations = [0.25, 0.92]
+        scrim.colors = [UIColor.black.withAlphaComponent(0.2).cgColor, UIColor.clear.cgColor,
+                        ReferenceAppearance.page.withAlphaComponent(0.58).cgColor, ReferenceAppearance.page.cgColor]
+        scrim.locations = [0, 0.32, 0.76, 1]
         name.font = .preferredFont(forTextStyle: .title1)
         category.font = .preferredFont(forTextStyle: .footnote)
         summary.font = .preferredFont(forTextStyle: .subheadline)
@@ -175,7 +181,7 @@ private final class SpotlightCover: UICollectionViewCell {
             label.textColor = .white
             label.adjustsFontForContentSizeCategory = true
         }
-        let details = UIStackView(arrangedSubviews: [logo, name, category, summary])
+        [logo, name, category, summary].forEach(details.addArrangedSubview)
         details.axis = .vertical
         details.alignment = .leading
         details.spacing = 5
@@ -184,16 +190,25 @@ private final class SpotlightCover: UICollectionViewCell {
         contentView.addSubview(art)
         contentView.layer.addSublayer(scrim)
         contentView.addSubview(details)
+        let leading = details.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 30)
+        let center = details.centerXAnchor.constraint(equalTo: contentView.centerXAnchor)
+        let width = details.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.9)
+        let logoHeight = logo.heightAnchor.constraint(equalToConstant: 60)
+        detailLeading = leading
+        detailCenter = center
+        detailWidth = width
+        self.logoHeight = logoHeight
         NSLayoutConstraint.activate([
+            center, width, logoHeight,
             art.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             art.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             art.topAnchor.constraint(equalTo: contentView.topAnchor),
             art.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            details.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
-            details.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -20),
-            details.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -42),
-            logo.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.44),
-            logo.heightAnchor.constraint(equalToConstant: 55)
+            details.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -51),
+            logo.widthAnchor.constraint(equalTo: details.widthAnchor, multiplier: 0.72),
+            name.widthAnchor.constraint(equalTo: details.widthAnchor),
+            category.widthAnchor.constraint(equalTo: details.widthAnchor),
+            summary.widthAnchor.constraint(equalTo: details.widthAnchor)
         ])
     }
 
@@ -205,6 +220,28 @@ private final class SpotlightCover: UICollectionViewCell {
         CATransaction.setDisableActions(true)
         scrim.frame = contentView.bounds
         CATransaction.commit()
+        let width = contentView.bounds.width
+        guard width > 0, typographyWidth != width else { return }
+        typographyWidth = width
+        let unit = ReferenceAppearance.pointsPerUnit(width: window?.bounds.width ?? width)
+        let wide = width >= 620
+        detailCenter?.isActive = !wide
+        detailLeading?.constant = 64 * unit
+        detailLeading?.isActive = wide
+        detailWidth?.isActive = false
+        let limit = details.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: wide ? 0.49 : 0.9)
+        limit.isActive = true
+        detailWidth = limit
+        details.alignment = wide ? .leading : .center
+        logo.contentMode = .scaleAspectFit
+        logo.clipsToBounds = true
+        logoHeight?.constant = (wide ? 145 : 103) * unit
+        for label in [name, category, summary] { label.textAlignment = wide ? .natural : .center }
+        name.font = ReferenceAppearance.font(46 * unit, weight: 800, textStyle: .title1)
+        category.font = ReferenceAppearance.font(23 * unit, weight: 600, textStyle: .footnote)
+        summary.font = ReferenceAppearance.font(24 * unit, weight: 400, textStyle: .subheadline)
+        category.textColor = UIColor.white.withAlphaComponent(0.80)
+        summary.textColor = UIColor.white.withAlphaComponent(0.82)
     }
 
     override func prepareForReuse() {

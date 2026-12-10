@@ -14,3 +14,7 @@
 #include "native_live.h"
 #include "native_guide.h"
 #include "native_player.h"
+
+#if defined(__APPLE__)
+#include "native_avatar.h"
+#endif
