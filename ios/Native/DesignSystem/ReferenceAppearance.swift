@@ -132,10 +132,20 @@ final class ReferenceGlass: UIView {
         if capsule { layer.cornerRadius = bounds.height / 2 }
     }
 
-    static func sheet(radius: CGFloat = 24) -> ReferenceGlass {
-        ReferenceGlass(top: ReferenceAppearance.sheetTop.withAlphaComponent(0.98),
-                       bottom: ReferenceAppearance.sheetBottom.withAlphaComponent(0.98),
-                       rim: 0.18, radius: radius)
+    static func sheet(radius: CGFloat = 24, material: UIBlurEffect.Style? = nil) -> ReferenceGlass {
+        let surface = ReferenceGlass(top: ReferenceAppearance.sheetTop.withAlphaComponent(0.98),
+                                     bottom: ReferenceAppearance.sheetBottom.withAlphaComponent(0.98),
+                                     rim: 0.18, radius: radius)
+        if let material, !UIAccessibility.isReduceTransparencyEnabled {
+            (surface.layer as? CAGradientLayer)?.colors = nil
+            let glass = UIVisualEffectView(effect: UIBlurEffect(style: material))
+            glass.isUserInteractionEnabled = false
+            glass.frame = surface.bounds
+            glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            glass.contentView.backgroundColor = ReferenceAppearance.sheetBottom.withAlphaComponent(0.36)
+            surface.addSubview(glass)
+        }
+        return surface
     }
 
     static func control() -> ReferenceGlass {

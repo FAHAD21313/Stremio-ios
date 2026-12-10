@@ -76,7 +76,7 @@ struct ReferenceProfileFace: View {
             if let image { Image(uiImage: image).resizable().scaledToFit() }
         }
         .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 3))
+        .overlay(Circle().strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2.5).padding(-2.5))
         .task(id: avatar) {
             image = nil
             let next: UIImage? = await withCheckedContinuation { continuation in

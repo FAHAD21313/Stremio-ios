@@ -76,46 +76,66 @@ private final class ProfilesModel: ObservableObject {
 private struct ProfilesView: View {
     @ObservedObject var model: ProfilesModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @FocusState private var nameFocused: Bool
     @State private var confirmDelete = false
     @State private var pinOffset: CGFloat = 0
 
     private var state: ProfilesModel.Snapshot { model.snapshot }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                if state.canGoBack {
-                    Button { back() } label: {
-                        Image(systemName: "chevron.backward").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel(panelText("Back"))
-                }
-                Spacer()
-                if state.mode == SB_PROFILE_EDIT {
-                    Button(panelText("Done")) { model.action(SB_PROFILE_SAVE) }
-                        .font(.headline)
-                        .disabled(state.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .frame(minHeight: 48)
-            .padding(.horizontal, 12)
-            ScrollView {
-                Group {
-                    switch state.mode {
-                    case SB_PROFILE_PIN: passcode
-                    case SB_PROFILE_EDIT: editor
-                    default: picker
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 20)
-                .frame(maxWidth: 740)
-                .frame(maxWidth: .infinity)
+    private var backdrop: some View {
+        let palette = state.mode == SB_PROFILE_EDIT ? state.palette
+            : state.mode == SB_PROFILE_PIN ? state.pinColor : state.tiles.first(where: \.active)?.palette ?? state.palette
+        let color = Color(uiColor: NativeStyle.color(sb_profiles_palette(palette)))
+        return GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack {
+                Color(uiColor: NativeStyle.color(0x0c0a12))
+                RadialGradient(colors: [color.opacity(0.30), color.opacity(0)], center: UnitPoint(x: 0.25, y: 0.22),
+                               startRadius: 0, endRadius: width * 0.95)
+                RadialGradient(colors: [color.opacity(0.18), color.opacity(0)], center: UnitPoint(x: 0.85, y: 0.82),
+                               startRadius: 0, endRadius: width * 0.8)
             }
         }
+        .ignoresSafeArea()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.30), value: palette)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let unit = ReferenceAppearance.pointsPerUnit(width: width)
+            let regular = width >= 700 && horizontalSizeClass == .regular
+            ZStack {
+                backdrop
+                if state.mode == SB_PROFILE_PICK {
+                    picker(in: geometry.size, unit: unit, regular: regular)
+                } else {
+                    let cardWidth = (state.mode == SB_PROFILE_PIN ? 610 : 860) * unit
+                    VStack(spacing: 0) {
+                        toolbar(unit: unit)
+                        ScrollView {
+                            if state.mode == SB_PROFILE_PIN {
+                                passcode(unit: unit)
+                            } else {
+                                editor(unit: unit, columns: verticalSizeClass == .compact || (regular && width > geometry.size.height) ? 10 : 5)
+                            }
+                        }
+                        .padding(.horizontal, 28 * unit)
+                        .padding(.bottom, 18 * unit)
+                    }
+                    .frame(width: regular ? min(width - 32, cardWidth) : width,
+                           height: regular ? min(max(1, geometry.size.height - 26), (state.mode == SB_PROFILE_PIN ? 934 : 1200) * unit) : geometry.size.height)
+                    .background {
+                        if regular { ReferenceSheetBackground(radius: 44 * unit) }
+                    }
+                }
+            }
+            .foregroundStyle(Color(uiColor: ReferenceAppearance.text))
+            .tint(Color(uiColor: NativeStyle.color(sb_library_accent())))
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .environment(\.layoutDirection, i18n_rtl() != 0 ? .rightToLeft : .leftToRight)
         .disabled(state.switching || state.closing)
@@ -128,59 +148,119 @@ private struct ProfilesView: View {
         }
     }
 
-    private var picker: some View {
-        VStack(spacing: 24) {
-            Text(panelText("Who's watching?"))
-                .font(.largeTitle.bold())
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 12)], spacing: 20) {
-                ForEach(state.tiles) { profile in
-                    Button { model.action(SB_PROFILE_CHOOSE, id: profile.id) } label: {
-                        VStack(spacing: 8) {
-                            avatar(profile.seed, profile.palette, size: 92, selected: profile.active)
-                            Label { Text(profile.name) } icon: {
-                                if profile.locked { Image(systemName: "lock.fill").font(.caption) }
-                            }
-                            .font(.headline)
-                            .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 128, alignment: .top)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(profile.active ? .isSelected : [])
-                    .onLongPressGesture(minimumDuration: 0.5) { model.action(SB_PROFILE_MANAGE, id: profile.id) }
-                    .accessibilityAction(named: Text(panelText("Edit"))) { model.action(SB_PROFILE_MANAGE, id: profile.id) }
-                }
-                if state.canAdd {
-                    Button { model.action(SB_PROFILE_ADD) } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: "plus.circle")
-                                .font(.system(size: 60, weight: .light))
-                                .frame(width: 92, height: 92)
-                            Text(panelText("Add")).font(.headline)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 128, alignment: .top)
-                    }
-                    .buttonStyle(.plain)
-                }
+    private func toolbar(unit: CGFloat) -> some View {
+        HStack {
+            if state.canGoBack {
+                control(state.mode == SB_PROFILE_PICK ? "ph_x" : "ph_back", fallback: "chevron.backward",
+                        title: state.mode == SB_PROFILE_PICK ? "Close" : "Back", unit: unit, action: back)
             }
-            if state.switching { ProgressView().accessibilityLabel(panelText("Loading…")) }
+            Spacer(minLength: 0)
+            if state.mode == SB_PROFILE_EDIT && !state.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                control("ph_check", fallback: "checkmark", title: "Done", unit: unit) { model.action(SB_PROFILE_SAVE) }
+            }
         }
-        .padding(.top, 20)
+        .frame(minHeight: max(48, 90 * unit))
+        .padding(.horizontal, 28 * unit)
     }
 
-    private var passcode: some View {
-        VStack(spacing: 16) {
-            avatar(state.pinSeed, state.pinColor, size: 82)
-            Text(state.pinName).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            HStack(spacing: 12) {
+    private func picker(in size: CGSize, unit: CGFloat, regular: Bool) -> some View {
+        let total = state.tiles.count + (state.canAdd ? 1 : 0)
+        let landscape = size.width > size.height
+        let gap = 28 * unit
+        let proposed = min(250 * unit, (size.width - 8 * gap - CGFloat(max(0, total - 1)) * gap) / CGFloat(max(total, 1)) - 40 * unit)
+        let singleRow = regular && proposed >= 120 * unit
+        let columns = singleRow ? max(1, total) : landscape ? max(1, min(5, total)) : 2
+        let available = max(1, (size.width - CGFloat(columns + 1) * gap) / CGFloat(columns))
+        let diameter = singleRow ? proposed : min((landscape ? 190 : 220) * unit, available * (landscape ? 0.82 : 0.74))
+        let tileWidth = singleRow ? diameter + 40 * unit : landscape ? min(available, diameter + 70 * unit) : available
+        let rows = Array(stride(from: 0, to: total, by: columns))
+        let rowHeight = diameter + 110 * unit
+        let start = singleRow ? max(48, (size.height - diameter) / 2 - 150 * unit)
+            : max(72 * unit, size.height * (landscape ? 0.13 : 0.09))
+        return ScrollView {
+            VStack(spacing: 0) {
+                Text(panelText("Who's watching?"))
+                    .font(Font(ReferenceAppearance.font((regular ? 56 : 46) * unit, weight: 800, textStyle: .largeTitle)))
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, gap)
+                    .padding(.bottom, (singleRow ? 78 : 47) * unit)
+                ForEach(rows, id: \.self) { start in
+                    HStack(alignment: .top, spacing: gap) {
+                        ForEach(start..<min(total, start + columns), id: \.self) { index in
+                            if state.tiles.indices.contains(index) {
+                                tile(state.tiles[index], diameter: diameter, width: tileWidth, unit: unit, size: singleRow ? 29 : 25)
+                            } else {
+                                addTile(diameter: diameter, width: tileWidth, unit: unit, size: singleRow ? 29 : 25)
+                            }
+                        }
+                    }
+                    .frame(minHeight: rowHeight, alignment: .top)
+                }
+                if state.switching { ProgressView().accessibilityLabel(panelText("Loading…")) }
+            }
+            .padding(.top, start)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity)
+        }
+        .overlay(alignment: .top) {
+            if state.canGoBack { toolbar(unit: unit) }
+        }
+    }
+
+    private func tile(_ profile: ProfileTile, diameter: CGFloat, width: CGFloat, unit: CGFloat, size: CGFloat) -> some View {
+        Button { model.action(SB_PROFILE_CHOOSE, id: profile.id) } label: {
+            VStack(spacing: 18 * unit) {
+                avatar(profile.seed, profile.palette, size: diameter, selected: profile.active)
+                HStack(spacing: 6 * unit) {
+                    Text(profile.name).lineLimit(2).multilineTextAlignment(.center)
+                    if profile.locked { glyph("pf_lock", fallback: "lock.fill", size: 26 * unit).accessibilityHidden(true) }
+                }
+                .font(Font(ReferenceAppearance.font(size * unit, weight: 700, textStyle: .headline)))
+            }
+            .frame(width: width)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ProfilePressStyle())
+        .accessibilityAddTraits(profile.active ? .isSelected : [])
+        .onLongPressGesture(minimumDuration: 0.5) { model.action(SB_PROFILE_MANAGE, id: profile.id) }
+        .accessibilityAction(named: Text(panelText("Edit"))) { model.action(SB_PROFILE_MANAGE, id: profile.id) }
+    }
+
+    private func addTile(diameter: CGFloat, width: CGFloat, unit: CGFloat, size: CGFloat) -> some View {
+        Button { model.action(SB_PROFILE_ADD) } label: {
+            VStack(spacing: 18 * unit) {
+                Circle().strokeBorder(.white.opacity(0.27), lineWidth: 3 * unit)
+                    .frame(width: diameter * 0.84, height: diameter * 0.84)
+                    .overlay { glyph("ph_plus", fallback: "plus", size: min(60 * unit, diameter * 0.55)) }
+                    .frame(width: diameter, height: diameter)
+                Text(panelText("Add"))
+                    .font(Font(ReferenceAppearance.font(size * unit, weight: 700, textStyle: .headline)))
+                    .foregroundStyle(.white.opacity(0.76))
+            }
+            .frame(width: width)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ProfilePressStyle())
+    }
+
+    private func passcode(unit: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            avatar(state.pinSeed, state.pinColor, size: 170 * unit)
+                .padding(.top, 40 * unit)
+            Text(state.pinName)
+                .font(Font(ReferenceAppearance.font(32 * unit, weight: 800, textStyle: .title2)))
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 20 * unit)
+            HStack(spacing: 26 * unit) {
                 ForEach(0..<4) { index in
-                    Image(systemName: index < state.digits ? "circle.fill" : "circle")
+                    Circle()
+                        .fill(index < state.digits ? .white : .clear)
+                        .overlay(Circle().strokeBorder(.white.opacity(0.47), lineWidth: max(1, 2.5 * unit)))
+                        .frame(width: 22 * unit, height: 22 * unit)
                 }
             }
-            .font(.body.weight(.medium))
+            .padding(.top, 32 * unit)
             .accessibilityLabel("\(state.digits.formatted()) / 4")
             .offset(x: pinOffset)
             .onChange(of: state.failures) { _ in
@@ -189,54 +269,66 @@ private struct ProfilesView: View {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.25)) { pinOffset = 0 }
                 }
             }
-            if state.seconds > 0 { Text(state.seconds.formatted()).font(.subheadline.monospacedDigit()) }
+            Text(state.seconds > 0 ? state.seconds.formatted() : " ")
+                .font(Font(ReferenceAppearance.font(25 * unit, weight: 700, textStyle: .subheadline)).monospacedDigit())
+                .padding(.vertical, 15 * unit)
+                .accessibilityHidden(state.seconds == 0)
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20 * unit), count: 3), spacing: 12 * unit) {
                 ForEach([1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 0, 10], id: \.self) { digit in
                     if digit == -1 { Color.clear.accessibilityHidden(true) }
                     else {
                         Button { model.action(SB_PROFILE_DIGIT, value: Int32(digit)) } label: {
                             Group {
-                                if digit == 10 { Image(systemName: "delete.backward") }
-                                else { Text(digit.formatted()).font(.title2) }
+                                if digit == 10 { glyph("backspace", fallback: "delete.backward", size: 36 * unit) }
+                                else { Text(digit.formatted()).font(Font(ReferenceAppearance.font(32 * unit, weight: 600, textStyle: .title2))) }
                             }
-                            .frame(maxWidth: .infinity, minHeight: 45)
+                            .frame(maxWidth: .infinity, minHeight: max(44, 92 * unit))
+                            .background(.white.opacity(0.055), in: Capsule())
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ProfilePressStyle())
                         .disabled(state.seconds > 0)
+                        .opacity(state.seconds > 0 ? 0.35 : 1)
                         .accessibilityLabel(digit == 10 ? panelText("Backspace") : digit.formatted())
                     }
                 }
             }
-            .frame(maxWidth: 340)
+            .frame(maxWidth: 490 * unit)
             .environment(\.layoutDirection, .leftToRight)
         }
-        .padding(.top, 12)
+        .frame(maxWidth: .infinity)
     }
 
-    private var editor: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            avatar(state.seed, state.palette, size: 100)
+    private func editor(unit: CGFloat, columns: Int) -> some View {
+        VStack(alignment: .leading, spacing: 18 * unit) {
+            avatar(state.seed, state.palette, size: 200 * unit)
                 .frame(maxWidth: .infinity)
+                .padding(.top, 30 * unit)
+                .padding(.bottom, 18 * unit)
             TextField(panelString(sb_profiles_editor_name_label()),
                       text: Binding(get: { state.name }, set: model.name))
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
                 .textContentType(.nickname)
-                .font(.title3)
+                .font(Font(ReferenceAppearance.font(32 * unit, weight: 700, textStyle: .title3)))
+                .padding(.horizontal, 34 * unit)
+                .frame(maxWidth: 560 * unit, minHeight: max(44, 92 * unit))
+                .background(.white.opacity(nameFocused ? 0.12 : 0.065), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.accentColor.opacity(nameFocused ? 1 : 0), lineWidth: 1.5))
+                .frame(maxWidth: .infinity)
                 .submitLabel(.done)
                 .focused($nameFocused)
                 .onSubmit { model.action(SB_PROFILE_NAME_DONE) }
                 .onAppear { if state.isNew { nameFocused = true } }
 
-            Text(panelText("Face")).font(.headline).accessibilityAddTraits(.isHeader)
+            sectionTitle("Face", unit: unit).padding(.top, 24 * unit)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                LazyHStack(spacing: 18 * unit) {
                     ForEach(0..<Int(sb_profiles_face_count()), id: \.self) { index in
                         let selected = Int(state.seed % UInt32(sb_profiles_face_count())) == index
                         Button { model.action(SB_PROFILE_FACE, value: Int32(index)) } label: {
-                            avatar(UInt32(index), state.palette, size: 58, selected: selected)
+                            avatar(UInt32(index), state.palette, size: 112 * unit, selected: selected)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ProfilePressStyle())
                         .accessibilityLabel(panelText(avatarNames[index]))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
@@ -244,44 +336,84 @@ private struct ProfilesView: View {
                 .padding(.vertical, 4)
             }
 
-            Text(panelText("Colour")).font(.headline).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 8)], spacing: 8) {
+            sectionTitle("Colour", unit: unit).padding(.top, 15 * unit)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8 * unit), count: columns), spacing: 22 * unit) {
                 ForEach(0..<sb_profiles_palette_count(), id: \.self) { index in
                     let selected = state.palette == index
                     Button { model.action(SB_PROFILE_COLOR, value: index) } label: {
                         Circle()
                             .fill(Color(uiColor: NativeStyle.color(sb_profiles_palette(index))))
-                            .frame(width: 38, height: 38)
                             .overlay {
                                 if selected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.white, .black.opacity(0.75))
+                                    Circle().strokeBorder(.white, lineWidth: 2)
+                                    glyph("ph_check", fallback: "checkmark", size: 36 * unit).foregroundStyle(.black.opacity(0.68))
                                 }
                             }
-                            .frame(width: 48, height: 48)
+                            .aspectRatio(1, contentMode: .fit)
+                            .frame(maxWidth: (columns == 10 ? 72 : 96) * unit)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ProfilePressStyle())
                     .accessibilityLabel("\(panelText("Colour")) \((Int(index) + 1).formatted())")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             if !state.isNew {
-                Toggle(panelText("Lock"), isOn: Binding(get: { state.locked }, set: { _ in model.action(SB_PROFILE_LOCK) }))
+                Toggle(isOn: Binding(get: { state.locked }, set: { _ in model.action(SB_PROFILE_LOCK) })) {
+                    HStack(spacing: 12) {
+                        glyph(state.locked ? "pf_lock" : "pf_unlock", fallback: "lock", size: 44 * unit)
+                        Text(panelText("Lock")).font(Font(ReferenceAppearance.font(25 * unit, weight: 600, textStyle: .body)))
+                    }
+                }
+                .padding(.horizontal, 26 * unit)
+                .frame(minHeight: max(48, 96 * unit))
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 28 * unit))
                 if state.canDelete {
-                    Label(panelText("Delete"), systemImage: "trash")
-                        .font(.headline)
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Color.red.opacity(0.12), in: Capsule())
-                        .onLongPressGesture(minimumDuration: 1.4) { model.action(SB_PROFILE_DELETE) }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { confirmDelete = true }
-                        .confirmationDialog(panelText("Delete"), isPresented: $confirmDelete, titleVisibility: .visible) {
-                            Button(panelText("Delete"), role: .destructive) { model.action(SB_PROFILE_DELETE) }
-                        }
+                    HStack(spacing: 10) {
+                        glyph("pf_delete", fallback: "trash", size: 34 * unit)
+                        Text(panelText("Delete"))
+                    }
+                    .font(Font(ReferenceAppearance.font(25 * unit, weight: 700, textStyle: .headline)))
+                    .foregroundStyle(Color(uiColor: NativeStyle.color(0xf59a9a)))
+                    .frame(maxWidth: 420 * unit, minHeight: max(44, 84 * unit))
+                    .background(Color.red.opacity(0.18), in: Capsule())
+                    .contentShape(Capsule())
+                    .frame(maxWidth: .infinity)
+                    .onLongPressGesture(minimumDuration: 1.4) { model.action(SB_PROFILE_DELETE) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { confirmDelete = true }
+                    .confirmationDialog(panelText("Delete"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button(panelText("Delete"), role: .destructive) { model.action(SB_PROFILE_DELETE) }
+                    }
                 }
             }
         }
+    }
+
+    private func glyph(_ icon: String, fallback: String, size: CGFloat) -> some View {
+        Group {
+            if let image = ReferenceAppearance.icon(icon, size: size, mirrored: icon == "ph_back") {
+                Image(uiImage: image)
+            } else {
+                Image(systemName: fallback).font(.system(size: size * 0.75, weight: .semibold))
+            }
+        }
+    }
+
+    private func control(_ icon: String, fallback: String, title: String, unit: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            glyph(icon, fallback: fallback, size: 36 * unit)
+                .frame(width: max(44, 80 * unit), height: max(44, 80 * unit))
+                .background(.white.opacity(0.085), in: Circle())
+        }
+        .buttonStyle(ProfilePressStyle())
+        .accessibilityLabel(panelText(title))
+    }
+
+    private func sectionTitle(_ title: String, unit: CGFloat) -> some View {
+        Text(panelText(title))
+            .font(Font(ReferenceAppearance.font(21 * unit, weight: 800, textStyle: .footnote)))
+            .foregroundStyle(.white.opacity(0.54))
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func back() {
@@ -298,12 +430,23 @@ private struct ProfilesView: View {
 
 }
 
+private struct ProfilePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
 @MainActor @_cdecl("sb_native_profiles_create")
 func createProfiles() -> UnsafeMutableRawPointer {
     let model = ProfilesModel()
     model.refresh()
     let controller = UIHostingController(rootView: ProfilesView(model: model))
-    controller.view.backgroundColor = .systemGroupedBackground
+    controller.view.backgroundColor = NativeStyle.color(0x0c0a12)
     controller.view.accessibilityViewIsModal = true
     return Unmanaged.passRetained(controller).toOpaque()
 }

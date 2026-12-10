@@ -77,12 +77,15 @@ final class PanelSnapshot {
 
 @MainActor
 final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
-    enum Presentation { case standard, settings, sidebar }
+    enum Presentation { case standard, settings, sidebar, cardMenu }
 
     let table: UITableView
     var didScroll: ((CGFloat) -> Void)?
     var pointScale: CGFloat = 0.57 {
         didSet { if oldValue != pointScale { metricsChanged = true } }
+    }
+    var trailingMenuIcons = false {
+        didSet { if oldValue != trailingMenuIcons { metricsChanged = true } }
     }
     private var metricsChanged = false
     var activate: ((PanelRow, UIView) -> Void)?
@@ -101,7 +104,7 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         table = UITableView(frame: .zero, style: .grouped)
         super.init()
         table.backgroundColor = .clear
-        table.separatorStyle = sidebar ? .none : .singleLine
+        table.separatorStyle = sidebar || presentation == .cardMenu ? .none : .singleLine
         if presentation == .settings { table.separatorColor = UIColor.white.withAlphaComponent(0.055) }
         table.contentInsetAdjustmentBehavior = .never
         table.keyboardDismissMode = .interactive
@@ -135,7 +138,20 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
     }
 
     func numberOfSections(in tableView: UITableView) -> Int { sections.count }
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].rows.count }
+    var displayedRowCount: Int {
+        sections.indices.reduce(0) { $0 + tableView(table, numberOfRowsInSection: $1) }
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        cardMenuMarks(in: section) == nil ? sections[section].rows.count : 1
+    }
+
+    private func cardMenuMarks(in section: Int) -> [PanelRow]? {
+        guard presentation == .cardMenu else { return nil }
+        let rows = sections[section].rows
+        guard rows.count == 3, rows.allSatisfy({ $0.has(Int32(SB_PANEL_CHECK)) }) else { return nil }
+        return rows
+    }
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         let title = sections[section].title
         return title.isEmpty ? nil : title
@@ -143,12 +159,12 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
         guard usesReferenceStyle else { return UITableView.automaticDimension }
-        if sections[section].title.isEmpty { return section == 0 ? 0.01 : 18 * pointScale }
+        if sections[section].title.isEmpty { return section == 0 ? 0.01 : (presentation == .cardMenu ? 8 : 18) * pointScale }
         return UIFontMetrics(forTextStyle: .footnote).scaledValue(for: (sidebar ? 48 : 58) * pointScale)
     }
 
     func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
-        usesReferenceStyle ? (sidebar ? 0.01 : 17 * pointScale) : UITableView.automaticDimension
+        usesReferenceStyle ? (sidebar || presentation == .cardMenu ? 0.01 : 17 * pointScale) : UITableView.automaticDimension
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -172,11 +188,13 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         }
         let row = sections[indexPath.section].rows[indexPath.row]
         if sidebar { return max(35, (row.has(Int32(SB_PANEL_INDENTED)) ? 62 : 84) * pointScale) }
+        if presentation == .cardMenu { return max(44, 86 * pointScale) }
         if row.kind == Int32(SB_PANEL_TEXT) && !row.detail.isEmpty { return UITableView.automaticDimension }
         return max(52, 100 * pointScale)
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        if let marks = cardMenuMarks(in: indexPath.section) { return markCell(marks) }
         let row = sections[indexPath.section].rows[indexPath.row]
         let reuse: String
         if row.has(Int32(SB_PANEL_REORDER)) && artworkURLs != nil { reuse = PanelArtworkCell.identifier }
@@ -222,6 +240,14 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
             content.imageProperties.tintColor = UIColor.white.withAlphaComponent(selected ? 1 : 0.84)
             content.imageProperties.reservedLayoutSize = CGSize(width: faceSize, height: faceSize)
         }
+        let trailingGlyph = presentation == .cardMenu && trailingMenuIcons
+            ? content.image : nil
+        if presentation == .cardMenu {
+            content.textProperties.color = ReferenceAppearance.text
+            content.imageProperties.tintColor = selected ? NativeStyle.color(accent) : ReferenceAppearance.text
+            content.directionalLayoutMargins.leading = (trailingMenuIcons ? 42 : 34) * pointScale
+            if trailingMenuIcons { content.image = nil }
+        }
         if let cell = cell as? PanelArtworkCell { cell.configure(content) }
         else { cell.contentConfiguration = content }
         if let cell = cell as? ReferenceAvatarCell, let avatar = row.avatar {
@@ -234,6 +260,13 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
             background.backgroundColor = selected ? ReferenceAppearance.tint(accent, alpha: 0.34) : .clear
             background.cornerRadius = 40 * pointScale
             background.backgroundInsets = NSDirectionalEdgeInsets(top: 1.5, leading: 0, bottom: 1.5, trailing: 0)
+        } else if presentation == .cardMenu {
+            background = .clear()
+            if selected {
+                background.backgroundColor = ReferenceAppearance.tint(accent, alpha: 0.2)
+                background.cornerRadius = 16 * pointScale
+                background.backgroundInsets = NSDirectionalEdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8)
+            }
         } else if presentation == .settings {
             background = settingsBackground(at: indexPath)
             cell.separatorInset = UIEdgeInsets(top: 0, left: 96 * pointScale, bottom: 0, right: 0)
@@ -259,6 +292,10 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
             }, for: .valueChanged)
             if tableView.isEditing { cell.editingAccessoryView = control }
             else { cell.accessoryView = control }
+        } else if let trailingGlyph {
+            let accessory = UIImageView(image: trailingGlyph)
+            accessory.tintColor = selected ? NativeStyle.color(accent) : ReferenceAppearance.text
+            cell.accessoryView = accessory
         } else if row.has(Int32(SB_PANEL_CHECK)) {
             cell.accessoryType = selected ? .checkmark : .none
         } else if sidebar && row.avatar != nil && row.symbol == "lock.circle" {
@@ -286,8 +323,52 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
                 return cell
             }
             cell.accessoryView = accessory
-        } else if !sidebar && actionable {
+        } else if !sidebar && presentation != .cardMenu && actionable {
             cell.accessoryType = .disclosureIndicator
+        }
+        return cell
+    }
+
+    private func markCell(_ rows: [PanelRow]) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.selectionStyle = .none
+        cell.backgroundConfiguration = .clear()
+        let lane = UIStackView()
+        lane.distribution = .fillEqually
+        lane.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(lane)
+        NSLayoutConstraint.activate([
+            lane.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 12 * pointScale),
+            lane.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -12 * pointScale),
+            lane.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+            lane.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+            lane.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        ])
+        let available = table.bounds.width / CGFloat(rows.count) - 12
+        let font = ReferenceAppearance.font(25 * pointScale, weight: 600, textStyle: .body)
+        for row in rows {
+            let selected = row.has(Int32(SB_PANEL_SELECTED))
+            var config = UIButton.Configuration.plain()
+            config.image = ReferenceAppearance.icon(row.symbol, size: 40 * pointScale)
+            config.imagePadding = 12 * pointScale
+            config.contentInsets = .zero
+            config.cornerStyle = .capsule
+            config.baseForegroundColor = selected ? NativeStyle.color(row.color) : ReferenceAppearance.text
+            if (row.title as NSString).size(withAttributes: [.font: font]).width + 52 * pointScale < available {
+                config.title = row.title
+                config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
+                    var text = input
+                    text.font = font
+                    return text
+                }
+            }
+            let button = UIButton(configuration: config, primaryAction: UIAction { [weak self, weak cell] _ in
+                guard let cell else { return }
+                self?.activate?(row, cell)
+            })
+            button.accessibilityLabel = row.title
+            if selected { button.accessibilityTraits.insert(.selected) }
+            lane.addArrangedSubview(button)
         }
         return cell
     }
@@ -310,6 +391,7 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        guard cardMenuMarks(in: indexPath.section) == nil else { return }
         guard let cell = tableView.cellForRow(at: indexPath) else { return }
         let row = sections[indexPath.section].rows[indexPath.row]
         guard !row.has(Int32(SB_PANEL_DISABLED)) else { return }

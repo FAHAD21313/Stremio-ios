@@ -2,9 +2,12 @@ import UIKit
 
 @MainActor
 private final class CardMenuViewController: UIViewController {
-    private let list = PanelList()
+    private let list = PanelList(.cardMenu)
     private let shade = UIControl()
-    private let sheet = UIView()
+    private let sheet = ReferenceGlass.sheet(material: .systemUltraThinMaterialDark)
+    private let portrait = UIImageView()
+    private let handle = UIButton(type: .system)
+    private let grip = UIView()
     private let artwork = PosterArtwork()
     private let image = UIImageView()
     private let titleLabel = UILabel()
@@ -12,6 +15,13 @@ private final class CardMenuViewController: UIViewController {
     private let factsLabel = UILabel()
     private let descriptionLabel = UILabel()
     private let mediaHeader = UIView()
+    private var artworkWidth: NSLayoutConstraint?
+    private var artworkHeight: NSLayoutConstraint?
+    private var handleHeight: NSLayoutConstraint?
+    private var anchored = false
+    private var channel = false
+    private var rowCount = 0
+    private var unit: CGFloat = 0.57
     private var anchor: CGRect?
     private var revision: UInt32 = 0
     private var nextRefresh: CFTimeInterval = 0
@@ -27,27 +37,44 @@ private final class CardMenuViewController: UIViewController {
         view.accessibilityViewIsModal = true
         view.tintColor = UIColor(red: 0.77, green: 0.69, blue: 1, alpha: 1)
 
-        shade.backgroundColor = UIColor.black.withAlphaComponent(0.48)
+        shade.backgroundColor = UIColor.black.withAlphaComponent(130.0 / 255)
         shade.isAccessibilityElement = false
         shade.addAction(UIAction { _ in sb_card_menu_close() }, for: .touchUpInside)
         view.addSubview(shade)
-        sheet.backgroundColor = .systemGroupedBackground
-        sheet.layer.cornerRadius = 24
-        sheet.layer.cornerCurve = .continuous
-        sheet.clipsToBounds = true
+        sheet.isUserInteractionEnabled = true
+        portrait.contentMode = .scaleAspectFill
+        portrait.clipsToBounds = true
+        portrait.isUserInteractionEnabled = false
+        portrait.accessibilityElementsHidden = true
+        portrait.isHidden = true
+        view.addSubview(portrait)
         view.addSubview(sheet)
 
-        let close = panelButton("xmark.circle.fill", label: panelText("Close")) { sb_card_menu_close() }
-        close.translatesAutoresizingMaskIntoConstraints = false
+        handle.accessibilityLabel = panelText("Close")
+        handle.addAction(UIAction { _ in sb_card_menu_close() }, for: .touchUpInside)
+        handle.translatesAutoresizingMaskIntoConstraints = false
         list.table.translatesAutoresizingMaskIntoConstraints = false
-        sheet.addSubview(close)
+        sheet.addSubview(handle)
+        grip.isUserInteractionEnabled = false
+        grip.translatesAutoresizingMaskIntoConstraints = false
+        grip.backgroundColor = UIColor.white.withAlphaComponent(0.27)
+        grip.layer.cornerRadius = 2
+        handle.addSubview(grip)
         sheet.addSubview(list.table)
+        let handleHeight = handle.heightAnchor.constraint(equalToConstant: 24)
+        self.handleHeight = handleHeight
         NSLayoutConstraint.activate([
-            close.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -8),
-            close.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 5),
+            handleHeight,
+            handle.leadingAnchor.constraint(equalTo: sheet.leadingAnchor),
+            handle.trailingAnchor.constraint(equalTo: sheet.trailingAnchor),
+            handle.topAnchor.constraint(equalTo: sheet.topAnchor),
+            grip.centerXAnchor.constraint(equalTo: handle.centerXAnchor),
+            grip.centerYAnchor.constraint(equalTo: handle.centerYAnchor),
+            grip.widthAnchor.constraint(equalToConstant: 34),
+            grip.heightAnchor.constraint(equalToConstant: 4),
             list.table.leadingAnchor.constraint(equalTo: sheet.leadingAnchor),
             list.table.trailingAnchor.constraint(equalTo: sheet.trailingAnchor),
-            list.table.topAnchor.constraint(equalTo: close.bottomAnchor),
+            list.table.topAnchor.constraint(equalTo: handle.bottomAnchor),
             list.table.bottomAnchor.constraint(equalTo: sheet.bottomAnchor, constant: -8)
         ])
 
@@ -55,14 +82,22 @@ private final class CardMenuViewController: UIViewController {
         image.clipsToBounds = true
         image.layer.cornerRadius = 8
         image.backgroundColor = NativeStyle.surface
-        image.widthAnchor.constraint(equalToConstant: 88).isActive = true
-        image.heightAnchor.constraint(equalToConstant: 132).isActive = true
-        titleLabel.font = .preferredFont(forTextStyle: .title2)
+        let width = image.widthAnchor.constraint(equalToConstant: 130)
+        width.priority = .required - 1
+        width.isActive = true
+        artworkWidth = width
+        let height = image.heightAnchor.constraint(equalToConstant: 195)
+        height.priority = .required - 1
+        height.isActive = true
+        artworkHeight = height
+        image.accessibilityElementsHidden = true
+        titleLabel.font = ReferenceAppearance.font(17, weight: 800, textStyle: .title2)
         titleLabel.accessibilityTraits = .header
-        episodeLabel.font = .preferredFont(forTextStyle: .subheadline)
-        factsLabel.font = .preferredFont(forTextStyle: .footnote)
+        episodeLabel.font = ReferenceAppearance.font(13, weight: 700, textStyle: .subheadline)
+        factsLabel.font = ReferenceAppearance.font(12, weight: 500, textStyle: .footnote)
         factsLabel.textColor = .secondaryLabel
-        descriptionLabel.font = .preferredFont(forTextStyle: .footnote)
+        descriptionLabel.font = ReferenceAppearance.font(12, weight: 400, textStyle: .footnote)
+        descriptionLabel.textColor = UIColor.white.withAlphaComponent(0.76)
         for label in [titleLabel, episodeLabel, factsLabel, descriptionLabel] {
             label.numberOfLines = 0
             label.adjustsFontForContentSizeCategory = true
@@ -86,7 +121,7 @@ private final class CardMenuViewController: UIViewController {
             guard let self else { return }
             sb_card_menu_pick(self.revision, row.argument)
         }
-        close.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragDown(_:))))
+        handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragDown(_:))))
     }
 
     override func viewDidLayoutSubviews() {
@@ -94,22 +129,55 @@ private final class CardMenuViewController: UIViewController {
         shade.frame = view.bounds
         let safe = view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 8, dy: 8)
         guard safe.width > 0, safe.height > 0 else { return }
-        if safe.width >= 640, let anchor {
-            let width = min(safe.width, 380)
-            let height = min(safe.height, 568)
-            let gap: CGFloat = 10
-            let right = view.bounds.width * anchor.maxX + gap
-            let left = view.bounds.width * anchor.minX - gap - width
-            let x = right + width <= safe.maxX ? right : left >= safe.minX ? left : safe.midX - width / 2
-            let cardY = view.bounds.height * anchor.midY
-            let y = min(max(safe.minY, cardY - height * 0.38), safe.maxY - height)
+        let nextUnit = ReferenceAppearance.pointsPerUnit(width: view.bounds.width)
+        if abs(nextUnit - unit) > 0.005 {
+            unit = nextUnit
+            titleLabel.font = ReferenceAppearance.font(30 * unit, weight: 800, textStyle: .title2)
+            episodeLabel.font = ReferenceAppearance.font(22 * unit, weight: 700, textStyle: .subheadline)
+            factsLabel.font = ReferenceAppearance.font(21 * unit, weight: 500, textStyle: .footnote)
+            descriptionLabel.font = ReferenceAppearance.font(21 * unit, weight: 400, textStyle: .footnote)
+        }
+        let regular = safe.width >= 640
+        let placed = regular ? anchor : nil
+        let showsPortrait = placed == nil
+        anchored = !showsPortrait
+        image.isHidden = !showsPortrait
+        list.trailingMenuIcons = regular
+        list.pointScale = unit
+        handleHeight?.constant = regular ? 4 : 40 * unit
+        handle.isHidden = regular
+        titleLabel.numberOfLines = regular ? 2 : 3
+        episodeLabel.numberOfLines = regular ? 1 : 2
+        descriptionLabel.numberOfLines = regular ? 3 : 5
+        let width = min(safe.width, (regular ? 616 : 760) * unit)
+        let photo = min(230 * unit, width * 0.34)
+        artworkWidth?.constant = photo
+        artworkHeight?.constant = channel ? photo : photo * 1.5
+        image.layer.cornerRadius = channel ? photo / 2 : 18 * unit
+        let header = resizeHeader(width: width)
+        let rowHeight = max(44, 86 * unit)
+        let scale = UIFontMetrics(forTextStyle: .body).scaledValue(for: rowHeight)
+        let height = min(safe.height, max(132, header + CGFloat(rowCount) * max(rowHeight, scale) + (regular ? 18 : 50) * unit))
+        if let placed {
+            let cover = CGRect(x: view.bounds.width * placed.minX, y: view.bounds.height * placed.minY,
+                               width: view.bounds.width * placed.width, height: view.bounds.height * placed.height)
+            portrait.frame = cover
+            portrait.layer.cornerRadius = channel ? min(cover.width, cover.height) / 2 : 14 * unit
+            portrait.isHidden = image.image == nil || cover.isEmpty
+            let gap = 14 * unit
+            let right = cover.maxX + gap
+            let left = cover.minX - gap - width
+            let below = cover.maxY < view.bounds.height * 0.25
+            let preferredX = below ? cover.midX - width / 2
+                : right + width <= safe.maxX ? right : left >= safe.minX ? left : safe.midX - width / 2
+            let x = min(max(safe.minX, preferredX), safe.maxX - width)
+            let y = min(max(safe.minY, below ? cover.maxY + gap : cover.minY), safe.maxY - height)
             sheet.frame = CGRect(x: x, y: y, width: width, height: height)
         } else {
-            let width = min(safe.width, 510)
-            let height = min(safe.height, max(260, safe.height * 0.86))
-            sheet.frame = CGRect(x: safe.midX - width / 2, y: safe.maxY - height, width: width, height: height)
+            portrait.isHidden = true
+            let y = regular ? safe.midY - height / 2 : safe.maxY - height
+            sheet.frame = CGRect(x: safe.midX - width / 2, y: y, width: width, height: height)
         }
-        resizeHeader()
     }
 
     override func accessibilityPerformEscape() -> Bool {
@@ -123,7 +191,7 @@ private final class CardMenuViewController: UIViewController {
     }
 
     @objc private func dragDown(_ gesture: UIPanGestureRecognizer) {
-        guard anchor == nil || view.bounds.width < 640 else { return }
+        guard !anchored else { return }
         let offset = max(0, gesture.translation(in: view).y)
         if gesture.state == .changed {
             sheet.transform = .init(translationX: 0, y: offset)
@@ -146,6 +214,7 @@ private final class CardMenuViewController: UIViewController {
         let artCapacity = art.count
         let info = sb_card_menu_info(&facts, factsCapacity, &art, artCapacity)
         revision = info.revision
+        channel = info.channel != 0
         let visibleAnchor = info.has_anchor != 0
         anchor = visibleAnchor ? CGRect(x: CGFloat(info.x), y: CGFloat(info.y),
                                          width: CGFloat(info.width), height: CGFloat(info.height)) : nil
@@ -168,7 +237,7 @@ private final class CardMenuViewController: UIViewController {
             descriptionLabel.text = description
             descriptionLabel.isHidden = description.isEmpty
             previousHeaderHeight = -1
-            resizeHeader()
+            view.setNeedsLayout()
         }
 
         let nextURL = String(cString: art)
@@ -176,14 +245,24 @@ private final class CardMenuViewController: UIViewController {
             artURL = nextURL
             artRequest?.cancel()
             image.image = nil
+            portrait.image = nil
             artRequest = artwork.request(poster: nextURL, backdrop: "", pixels: 280) { [weak self] result in
-                if self?.artURL == nextURL { self?.image.image = result?.image }
+                guard let self, self.artURL == nextURL else { return }
+                self.image.image = result?.image
+                self.portrait.image = result?.image
+                self.view.setNeedsLayout()
             }
         }
 
         let snapshot = PanelSnapshot()
         sb_card_menu_snapshot(revision, PanelSnapshot.emit, Unmanaged.passUnretained(snapshot).toOpaque())
-        list.show(snapshot.sections.filter { !$0.rows.isEmpty }, preserveScroll: !opened)
+        let sections = snapshot.sections.filter { !$0.rows.isEmpty }
+        if opened { view.layoutIfNeeded() }
+        list.show(sections, preserveScroll: !opened)
+        if rowCount != list.displayedRowCount {
+            rowCount = list.displayedRowCount
+            view.setNeedsLayout()
+        }
         if opened { UIAccessibility.post(notification: .screenChanged, argument: titleLabel) }
     }
 
@@ -192,20 +271,23 @@ private final class CardMenuViewController: UIViewController {
         artRequest = nil
         image.image = nil
         artURL = ""
+        portrait.image = nil
+        portrait.isHidden = true
         sheet.transform = .identity
         hasUpdated = false
     }
 
-    private func resizeHeader() {
-        let width = list.table.bounds.width
-        guard width > 0 else { return }
+    private func resizeHeader(width: CGFloat) -> CGFloat {
         let height = mediaHeader.systemLayoutSizeFitting(CGSize(width: width, height: 0),
             withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height.rounded(.up)
-        guard height != previousHeaderHeight || mediaHeader.frame.width != width else { return }
-        previousHeaderHeight = height
-        mediaHeader.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        list.table.tableHeaderView = mediaHeader
+        if height != previousHeaderHeight || mediaHeader.frame.width != width {
+            previousHeaderHeight = height
+            mediaHeader.frame = CGRect(x: 0, y: 0, width: width, height: height)
+            list.table.tableHeaderView = mediaHeader
+        }
+        return height
     }
+
 }
 
 @MainActor @_cdecl("sb_native_card_menu_create")

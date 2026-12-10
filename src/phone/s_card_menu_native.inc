@@ -52,6 +52,7 @@ SBCardMenuInfo sb_card_menu_info(char *facts, size_t facts_capacity, char *art, 
   info.title = M.it.name;
   info.episode = M.it.epName;
   info.rating = mAge;
+  info.channel = live_type(M.it.type);
   const cJSON *meta = sb_meta_cached(M.it.type, M.it.id);
   info.description = M.it.description[0] ? M.it.description : js_str(meta, "description", "");
   if (meta && !M.it.metaLine[0]) sb_meta_line(meta, facts, facts_capacity);
@@ -61,34 +62,26 @@ SBCardMenuInfo sb_card_menu_info(char *facts, size_t facts_capacity, char *art, 
 }
 
 #define CARD_MARK_ACTION 100
-static void native_card_row(SBPanelEmit emit, void *context, const char *title, const char *symbol, int action, int flags) {
-  emit(context, &(SBPanelRow){.kind = SB_PANEL_LINK, .flags = flags | SB_PANEL_ACTION_ID, .title = title, .symbol = symbol, .argument = action});
+static void native_card_row(SBPanelEmit emit, void *context, const char *title, const char *symbol, int action, int flags, uint32_t color) {
+  emit(context, &(SBPanelRow){.kind = SB_PANEL_LINK, .flags = flags | SB_PANEL_ACTION_ID, .title = title, .symbol = symbol, .argument = action, .color = color});
 }
 void sb_card_menu_snapshot(unsigned revision, SBPanelEmit emit, void *context) {
   if (!sb_card_menu_active() || revision != native_card_menu_revision) return;
-  static const char *symbols[] = {
-    [A_PLAY] = "play.fill", [A_RESTART] = "gobackward", [A_DETAILS] = "info.circle", [A_LIB] = "books.vertical",
-    [A_SEEN] = "eye", [A_TRAILER] = "film", [A_STREAMS] = "list.bullet", [A_REVIEWS] = "text.bubble",
-    [A_PICK] = "list.bullet", [A_DL] = "arrow.down.to.line", [A_DISMISS] = "xmark.circle",
-    [A_CHPLAY] = "play.fill", [A_CHSTREAMS] = "list.bullet", [A_CHPIN] = "star", [A_CHFORGET] = "eye.slash",
-    [A_NEWWIN] = "macwindow.on.rectangle", [A_MORE] = "square.grid.2x2",
-  };
   for (int i = 0; i < M.n; i++) {
     const int what = M.a[i].what;
     if (what == A_MARKS) {
       static const int marks[] = {TASTE_LOVE, TASTE_LIKE, TASTE_NO};
-      static const char *icons[] = {"heart", "hand.thumbsup", "hand.thumbsdown"};
       const int current = taste_mark(M.it.id);
       emit(context, &(SBPanelRow){.kind = SB_PANEL_SECTION});
       for (int mark = 0; mark < 3; mark++) {
         const int selected = current == marks[mark];
-        native_card_row(emit, context, taste_mark_name(marks[mark]), icons[mark], CARD_MARK_ACTION + marks[mark],
-                        SB_PANEL_CHECK | (selected ? SB_PANEL_SELECTED : 0));
+        native_card_row(emit, context, taste_mark_name(marks[mark]), taste_mark_icon(marks[mark]), CARD_MARK_ACTION + marks[mark],
+                        SB_PANEL_CHECK | (selected ? SB_PANEL_SELECTED : 0), ph_mark_colour(marks[mark]));
       }
       emit(context, &(SBPanelRow){.kind = SB_PANEL_SECTION});
     } else {
       const int destructive = (what == A_LIB && lib_has(M.it.id)) || what == A_DISMISS;
-      native_card_row(emit, context, M.a[i].label, symbols[what], i, destructive ? SB_PANEL_DESTRUCTIVE : 0);
+      native_card_row(emit, context, M.a[i].label, M.a[i].icon, i, destructive ? SB_PANEL_DESTRUCTIVE : 0, 0);
     }
   }
 }

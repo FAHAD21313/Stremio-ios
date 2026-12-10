@@ -6,7 +6,7 @@ typedef struct {
   unsigned revision;
   const char *title, *episode, *rating, *description;
   float x, y, width, height;
-  int has_anchor;
+  int has_anchor, channel;
 } SBCardMenuInfo;
 
 /* Strings are borrowed and the revision identifies the item the user opened. */
