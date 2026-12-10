@@ -33,6 +33,7 @@ final class NativePageChrome {
     private var stripWidth: NSLayoutConstraint!
     private var stripConstraints: [NSLayoutConstraint] = []
     private var castConstraints: [NSLayoutConstraint] = []
+    private var trailingAction: UIButton?
     private var nextDownloadUpdate: CFTimeInterval = 0
     private var unit: CGFloat = 0.57
     private var labels: Labels = .icons
@@ -162,8 +163,19 @@ final class NativePageChrome {
                 cast.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
                 cast.widthAnchor.constraint(equalTo: topBar.heightAnchor)
             ]
+            if let trailingAction {
+                trailingAction.translatesAutoresizingMaskIntoConstraints = false
+                topBar.addSubview(trailingAction)
+                castConstraints += [
+                    trailingAction.trailingAnchor.constraint(equalTo: cast.leadingAnchor, constant: -6),
+                    trailingAction.topAnchor.constraint(equalTo: topBar.topAnchor),
+                    trailingAction.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
+                    trailingAction.widthAnchor.constraint(equalTo: topBar.heightAnchor)
+                ]
+            }
             NSLayoutConstraint.activate(castConstraints)
         } else {
+            trailingAction?.removeFromSuperview()
             strip.insertArrangedSubview(back, at: 0)
             strip.addArrangedSubview(cast)
         }
@@ -188,7 +200,7 @@ final class NativePageChrome {
         if wide {
             stripConstraints += [
                 strip.leadingAnchor.constraint(greaterThanOrEqualTo: leading.trailingAnchor, constant: 6),
-                strip.trailingAnchor.constraint(lessThanOrEqualTo: cast.leadingAnchor, constant: -6)
+                strip.trailingAnchor.constraint(lessThanOrEqualTo: (trailingAction ?? cast).leadingAnchor, constant: -6)
             ]
         }
         stripConstraints += [
@@ -315,6 +327,12 @@ final class NativePageChrome {
             .withRenderingMode(.alwaysOriginal)
     }
 
+    func setTrailingAction(_ button: UIButton) {
+        trailingAction?.removeFromSuperview()
+        trailingAction = button
+        if wide { placeStrip() }
+    }
+
     func setLeadingMenu(_ menu: UIMenu?) {
         back.menu = menu
     }
@@ -329,6 +347,14 @@ final class NativePageChrome {
         guard selected != destination else { return }
         selected = destination
         renderTabs(ReferenceAppearance.font(23 * unit, weight: 700, textStyle: .subheadline))
+    }
+}
+
+@MainActor
+final class PageHeaderOverlay: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self || hit is UIStackView ? nil : hit
     }
 }
 

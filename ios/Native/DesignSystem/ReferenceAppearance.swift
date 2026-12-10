@@ -154,6 +154,115 @@ final class ReferenceGlass: UIView {
     }
 }
 
+@MainActor
+final class ReferenceEmptyState: UIView {
+    private let medallion = UIView()
+    private let glyph = UIImageView()
+    private let title = UILabel()
+    private let message = UILabel()
+    private var diameter: NSLayoutConstraint!
+    private var unit: CGFloat = 0
+    private var icon = ""
+    private var accent: UInt32 = 0
+
+    var medallionCenterY: NSLayoutYAxisAnchor { medallion.centerYAnchor }
+    override var isHidden: Bool {
+        didSet { if isHidden != oldValue { updateMotion() } }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        for label in [title, message] {
+            label.numberOfLines = 0
+            label.textAlignment = .center
+            label.adjustsFontForContentSizeCategory = true
+        }
+        title.textColor = ReferenceAppearance.text
+        title.accessibilityTraits = .header
+        message.textColor = ReferenceAppearance.secondary
+        medallion.isAccessibilityElement = false
+        medallion.layer.borderWidth = 1
+        glyph.isAccessibilityElement = false
+        glyph.contentMode = .center
+        let copy = UIStackView(arrangedSubviews: [title, message])
+        copy.axis = .vertical
+        copy.spacing = 12
+        for child in [medallion, glyph, copy] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(child)
+        }
+        diameter = medallion.widthAnchor.constraint(equalToConstant: 92)
+        NSLayoutConstraint.activate([
+            medallion.topAnchor.constraint(equalTo: topAnchor),
+            medallion.centerXAnchor.constraint(equalTo: centerXAnchor),
+            diameter,
+            medallion.heightAnchor.constraint(equalTo: medallion.widthAnchor),
+            glyph.centerXAnchor.constraint(equalTo: medallion.centerXAnchor),
+            glyph.centerYAnchor.constraint(equalTo: medallion.centerYAnchor),
+            glyph.widthAnchor.constraint(equalTo: medallion.widthAnchor, multiplier: 0.5),
+            glyph.heightAnchor.constraint(equalTo: glyph.widthAnchor),
+            copy.topAnchor.constraint(equalTo: medallion.bottomAnchor, constant: 24),
+            copy.leadingAnchor.constraint(equalTo: leadingAnchor),
+            copy.trailingAnchor.constraint(equalTo: trailingAnchor),
+            copy.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(icon: String, title: String, message: String?, accent: UInt32, unit: CGFloat) {
+        self.title.text = title
+        self.message.text = message
+        self.message.isHidden = message == nil
+        if self.icon != icon || self.accent != accent || self.unit != unit {
+            self.icon = icon
+            self.accent = accent
+            updateScale(unit)
+        }
+    }
+
+    func resize(unit: CGFloat) {
+        if self.unit != unit { updateScale(unit) }
+    }
+
+    private func updateScale(_ unit: CGFloat) {
+        self.unit = unit
+        diameter.constant = 168 * unit
+        medallion.layer.cornerRadius = diameter.constant / 2
+        medallion.backgroundColor = ReferenceAppearance.tint(accent, alpha: 0.22)
+        medallion.layer.borderColor = ReferenceAppearance.tint(accent, alpha: 0.4).cgColor
+        glyph.image = ReferenceAppearance.icon(icon, size: 84 * unit)
+        glyph.tintColor = NativeStyle.color(accent)
+        title.font = ReferenceAppearance.font(30 * unit, weight: 800, textStyle: .title2)
+        message.font = ReferenceAppearance.font(26 * unit, weight: 500, textStyle: .body)
+        updateMotion()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateMotion()
+    }
+
+    private func updateMotion() {
+        medallion.layer.removeAnimation(forKey: "pulse")
+        glyph.layer.removeAnimation(forKey: "bob")
+        guard window != nil, !isHidden, !UIAccessibility.isReduceMotionEnabled, unit > 0 else { return }
+        let pulse = CABasicAnimation(keyPath: "transform.scale")
+        pulse.fromValue = 0.96
+        pulse.toValue = 1.04
+        let bob = CABasicAnimation(keyPath: "transform.translation.y")
+        bob.fromValue = -8 * unit
+        bob.toValue = 8 * unit
+        for animation in [pulse, bob] {
+            animation.duration = Double.pi / 2.2
+            animation.autoreverses = true
+            animation.repeatCount = .infinity
+            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        }
+        medallion.layer.add(pulse, forKey: "pulse")
+        glyph.layer.add(bob, forKey: "bob")
+    }
+}
 
 @MainActor
 struct ReferenceSheetBackground: View {

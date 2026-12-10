@@ -13,10 +13,14 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     private let tray = NativeCastTray(frame: .zero)
     private let notice = NativePageNotice()
     private let selection = UIStackView()
-    private let tools = UIView()
+    private let headerOverlay = PageHeaderOverlay()
+    private let tools = PageHeaderOverlay()
     private let heading = UILabel()
+    private let headingPlate = ReferenceGlass.control()
+    private let settings = panelButton("slider.horizontal.3", label: panelText("Downloads")) { sb_downloads_settings() }
+    private let topSettings = panelButton("slider.horizontal.3", label: panelText("Downloads")) { sb_downloads_settings() }
     private let tip = UIStackView()
-    private let empty = UILabel()
+    private let empty = ReferenceEmptyState()
     private let room = UIButton(type: .system)
     private let selectButton = UIButton(type: .system)
     private let selectAll = UIButton(type: .system)
@@ -37,6 +41,10 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     private var nextStorageUpdate: CFTimeInterval = 0
     private var nextSnapshot: CFTimeInterval = 0
     private var deleting = false
+    private var wide = false
+    private var unit: CGFloat = 0.57
+    private var accent: UInt32?
+    private var emptyCenter: NSLayoutConstraint?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -44,20 +52,23 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         view.overrideUserInterfaceStyle = .dark
         chrome.select(2)
         chrome.title.isHidden = true
+        chrome.setTrailingAction(topSettings)
+        topSettings.alpha = 0
+        headingPlate.alpha = 0
+        headerOverlay.clipsToBounds = true
         heading.text = panelText("Downloads")
         heading.textColor = ReferenceAppearance.text
         heading.textAlignment = .center
-        heading.font = ReferenceAppearance.font(33, weight: 900, textStyle: .largeTitle)
+        heading.font = ReferenceAppearance.font(56 * unit, weight: 900, textStyle: .largeTitle)
         heading.adjustsFontSizeToFitWidth = true
         heading.minimumScaleFactor = 0.65
         heading.accessibilityTraits = .header
-        let settings = panelButton("slider.horizontal.3", label: panelText("Downloads")) { sb_downloads_settings() }
-        settings.configuration?.image = ReferenceAppearance.icon("ph_sliders", size: 26)
-        settings.configuration?.background.backgroundColor = ReferenceAppearance.tint(0xffffff, alpha: 0.055)
-        settings.configuration?.background.strokeColor = ReferenceAppearance.tint(0xffffff, alpha: 0.13)
-        settings.configuration?.background.strokeWidth = 0.75
-        settings.configuration?.cornerStyle = .capsule
-        settings.configuration?.baseForegroundColor = ReferenceAppearance.text
+        for button in [settings, topSettings] {
+            button.configuration = ReferenceAppearance.pill("", unit: unit,
+                                                            icon: ReferenceAppearance.icon("ph_sliders", size: 40 * unit))
+            button.configuration?.contentInsets = .zero
+        }
+        settings.widthAnchor.constraint(equalTo: settings.heightAnchor).isActive = true
         let gotIt = panelButton("checkmark", label: panelText("Got it")) { [weak self] in
             sb_downloads_tip_seen(0)
             self?.updateControls()
@@ -84,7 +95,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             guard let self else { return }
             self.setSelecting(!self.selecting)
         }, for: .touchUpInside)
-        for child in [selectButton, heading, settings] {
+        for child in [headingPlate, selectButton, heading, settings] {
             child.translatesAutoresizingMaskIntoConstraints = false
             tools.addSubview(child)
         }
@@ -97,7 +108,13 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             heading.centerYAnchor.constraint(equalTo: tools.centerYAnchor),
             heading.leadingAnchor.constraint(greaterThanOrEqualTo: selectButton.trailingAnchor, constant: 6),
             heading.trailingAnchor.constraint(lessThanOrEqualTo: settings.leadingAnchor, constant: -6),
-            tools.heightAnchor.constraint(greaterThanOrEqualTo: heading.heightAnchor)
+            headingPlate.centerXAnchor.constraint(equalTo: heading.centerXAnchor),
+            headingPlate.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
+            headingPlate.widthAnchor.constraint(equalTo: heading.widthAnchor, constant: 24),
+            headingPlate.heightAnchor.constraint(equalTo: heading.heightAnchor, constant: 12),
+            tools.heightAnchor.constraint(greaterThanOrEqualTo: heading.heightAnchor, constant: 12),
+            tools.heightAnchor.constraint(greaterThanOrEqualTo: settings.heightAnchor),
+            tools.heightAnchor.constraint(greaterThanOrEqualTo: selectButton.heightAnchor)
         ])
 
         selectAll.addAction(UIAction { [weak self] _ in
@@ -112,18 +129,18 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             self.remove(Array(self.picked))
             self.setSelecting(false)
         }, for: .touchUpInside)
-        selection.distribution = .fillEqually
+        selection.distribution = .equalSpacing
+        selection.alignment = .center
+        selection.isLayoutMarginsRelativeArrangement = true
+        selection.directionalLayoutMargins = .init(top: 5, leading: 12, bottom: 5, trailing: 7)
+        selection.backgroundColor = NativeStyle.color(0x1e1c26).withAlphaComponent(0.97)
+        selection.layer.borderColor = UIColor.white.withAlphaComponent(0.1).cgColor
+        selection.layer.borderWidth = 0.75
         selection.addArrangedSubview(selectAll)
         selection.addArrangedSubview(deleteButton)
         selection.isHidden = true
 
-        empty.text = [panelText("Nothing downloaded yet"),
-                      panelText("Use Download on a film or an episode: it plays here without a connection.")].joined(separator: "\n\n")
-        empty.textAlignment = .center
-        empty.numberOfLines = 0
-        empty.font = .preferredFont(forTextStyle: .body)
-        empty.textColor = .secondaryLabel
-        empty.adjustsFontForContentSizeCategory = true
+        empty.isUserInteractionEnabled = false
         list.backgroundColor = .clear
         list.contentInsetAdjustmentBehavior = .never
         list.alwaysBounceVertical = true
@@ -135,15 +152,17 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         let roomLine = UIStackView(arrangedSubviews: [room])
         roomLine.axis = .vertical
         roomLine.alignment = .center
-        let head = UIStackView(arrangedSubviews: [chrome.header, tools, roomLine, tip])
-        head.setCustomSpacing(12, after: chrome.header)
+        let head = UIStackView(arrangedSubviews: [tools, roomLine, tip])
+        head.bringSubviewToFront(tools)
+        head.translatesAutoresizingMaskIntoConstraints = false
+        headerOverlay.addSubview(head)
         let footer = UIStackView(arrangedSubviews: [selection, tray, chrome.tabs])
         for stack in [head, footer] {
             stack.axis = .vertical
             stack.spacing = 4
         }
         let safe = view.safeAreaLayoutGuide
-        for child in [head, list, empty, footer, notice] {
+        for child in [list, empty, headerOverlay, chrome.header, footer, notice] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
@@ -151,19 +170,32 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         listWidth.priority = .defaultHigh
         let footerWidth = footer.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -24)
         footerWidth.priority = .defaultHigh
+        let emptyCenter = empty.medallionCenterY.constraint(equalTo: list.centerYAnchor)
+        self.emptyCenter = emptyCenter
+        let idealToolHeight = tools.heightAnchor.constraint(equalToConstant: 44)
+        idealToolHeight.priority = .defaultLow
+        let emptyWidth = empty.widthAnchor.constraint(equalTo: list.widthAnchor, multiplier: 0.85)
+        emptyWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            head.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
-            head.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
-            head.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
+            chrome.header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
+            chrome.header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
+            chrome.header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
+            headerOverlay.topAnchor.constraint(equalTo: list.topAnchor),
+            headerOverlay.leadingAnchor.constraint(equalTo: chrome.header.leadingAnchor),
+            headerOverlay.trailingAnchor.constraint(equalTo: chrome.header.trailingAnchor),
+            headerOverlay.bottomAnchor.constraint(equalTo: head.bottomAnchor, constant: 5),
+            head.topAnchor.constraint(equalTo: headerOverlay.topAnchor, constant: 12),
+            head.leadingAnchor.constraint(equalTo: headerOverlay.leadingAnchor),
+            head.trailingAnchor.constraint(equalTo: headerOverlay.trailingAnchor),
             tools.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            list.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 5),
+            idealToolHeight,
+            list.topAnchor.constraint(equalTo: chrome.header.bottomAnchor),
             list.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -5),
             list.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             list.widthAnchor.constraint(lessThanOrEqualToConstant: 850), listWidth,
             empty.centerXAnchor.constraint(equalTo: list.centerXAnchor),
-            empty.centerYAnchor.constraint(equalTo: list.centerYAnchor),
-            empty.widthAnchor.constraint(lessThanOrEqualTo: list.widthAnchor, multiplier: 0.85),
-            empty.widthAnchor.constraint(lessThanOrEqualToConstant: 430),
+            emptyCenter,
+            empty.widthAnchor.constraint(lessThanOrEqualToConstant: 430), emptyWidth,
             footer.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4),
             footer.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             footer.widthAnchor.constraint(lessThanOrEqualToConstant: 610), footerWidth,
@@ -175,6 +207,30 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         ])
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let scale = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        if abs(scale - unit) > 0.005 {
+            unit = scale
+            heading.font = ReferenceAppearance.font(56 * unit, weight: 900, textStyle: .largeTitle)
+            empty.resize(unit: unit)
+            for button in [settings, topSettings] {
+                button.configuration?.image = ReferenceAppearance.icon("ph_sliders", size: 40 * unit)
+            }
+        }
+        let inset = headerOverlay.bounds.height
+        if inset > 0, abs(list.contentInset.top - inset) > 0.5 {
+            let offset = list.contentOffset.y + list.contentInset.top
+            list.contentInset.top = inset
+            list.verticalScrollIndicatorInsets.top = inset
+            list.contentOffset.y = offset - inset
+        }
+        let center = -list.bounds.height * 0.12
+        if emptyCenter?.constant != center { emptyCenter?.constant = center }
+        selection.layer.cornerRadius = selection.bounds.height / 2
+        updateHeader(scroll: list.contentOffset.y + list.adjustedContentInset.top)
+    }
+
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         artwork.clear()
@@ -183,7 +239,8 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
 
     func refresh() {
         loadViewIfNeeded()
-        chrome.showSidebar(sb_sidebar_available() != 0)
+        wide = sb_sidebar_available() != 0
+        chrome.showSidebar(wide)
         chrome.updateDownloadActivity()
         tray.update()
         notice.update()
@@ -206,6 +263,13 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         picked.formIntersection(entries.keys)
         if order.isEmpty { selecting = false }
         updateControls()
+        let newAccent = sb_panel_accent()
+        if accent != newAccent {
+            accent = newAccent
+            empty.configure(icon: "ph_down", title: panelText("Nothing downloaded yet"),
+                            message: panelText("Use Download on a film or an episode: it plays here without a connection."),
+                            accent: newAccent, unit: unit)
+        }
         refreshStorage()
         var changes: Set<Row> = []
         for entry in snapshot where previousEntries[entry.id] != entry || castAvailable != wasCastAvailable {
@@ -231,24 +295,76 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     }
 
     func scrollTop() {
-        list.setContentOffset(.zero, animated: true)
+        list.setContentOffset(CGPoint(x: 0, y: -list.adjustedContentInset.top),
+                              animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateHeader(scroll: scrollView.contentOffset.y + scrollView.adjustedContentInset.top)
+    }
+
+    private func updateHeader(scroll position: CGFloat) {
+        let offset = max(0, position)
+        let progress = min(1, offset / (140 * unit))
+        let eased = progress * progress * (3 - 2 * progress)
+        let translation = CGAffineTransform(translationX: 0, y: -offset)
+        tip.transform = translation
+        tip.alpha = max(0, 1 - offset / max(1, tip.bounds.height))
+        room.transform = translation
+        if wide {
+            let opacity = 1 - min(1, offset / (120 * unit))
+            heading.alpha = opacity
+            heading.transform = translation
+            settings.alpha = opacity
+            settings.transform = translation
+            room.alpha = opacity
+            headingPlate.alpha = 0
+            selectButton.transform = .identity
+            topSettings.alpha = min(1, max(0, (offset - 70 * unit) / (90 * unit)))
+        } else {
+            let lift = CGAffineTransform(translationX: 0, y: -8 * unit * eased)
+            let scale = 1 - (1 - 40.0 / 56.0) * eased
+            heading.transform = lift.scaledBy(x: scale, y: scale)
+            heading.alpha = 1
+            settings.transform = lift
+            settings.alpha = 1
+            selectButton.transform = lift
+            headingPlate.transform = heading.transform
+            headingPlate.alpha = eased
+            room.alpha = 0
+            topSettings.alpha = 0
+        }
     }
 
     private func updateControls() {
         let hasRows = !order.isEmpty
         empty.isHidden = hasRows
         tip.isHidden = !hasRows || sb_downloads_tip() == 0
-        room.isHidden = !hasRows
+        room.isHidden = !hasRows || !wide
         selectButton.isHidden = !hasRows
         selection.isHidden = !selecting
         let text = panelText(selecting ? "Done" : "Select")
         if selectButton.configuration?.title != text {
-            let unit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
-            selectButton.configuration = ReferenceAppearance.pill(text, selected: selecting, unit: unit)
+            var style = ReferenceAppearance.pill(text, unit: unit)
+            style.background.backgroundColor = selecting
+                ? ReferenceAppearance.tint(sb_panel_accent(), alpha: 0.36) : UIColor.white.withAlphaComponent(0.055)
+            selectButton.configuration = style
         }
-        selectAll.setTitle(panelText(!order.isEmpty && picked.count == order.count ? "Select none" : "Select all"), for: .normal)
-        deleteButton.setTitle(picked.isEmpty ? panelText("Delete") : panelCountedText("Delete {n}", ("n", picked.count)), for: .normal)
-        deleteButton.isEnabled = !picked.isEmpty && !deleting
+        let all = panelText(!order.isEmpty && picked.count == order.count ? "Select none" : "Select all")
+        if selectAll.configuration?.title != all {
+            var style = ReferenceAppearance.pill(all, unit: unit)
+            style.background = .clear()
+            selectAll.configuration = style
+        }
+        let remove = picked.isEmpty ? panelText("Delete") : panelCountedText("Delete {n}", ("n", picked.count))
+        let canDelete = !picked.isEmpty && !deleting
+        if deleteButton.configuration?.title != remove || deleteButton.isEnabled != canDelete {
+            var style = ReferenceAppearance.pill(remove, unit: unit)
+            style.background.backgroundColor = canDelete ? NativeStyle.color(0xe53e3e) : UIColor.white.withAlphaComponent(0.08)
+            style.background.strokeWidth = 0
+            deleteButton.configuration = style
+        }
+        deleteButton.isEnabled = canDelete
         updateRoom()
     }
 
