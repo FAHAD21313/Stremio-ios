@@ -99,53 +99,45 @@ private struct EpisodeDownloadsView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let regular = sizeClass == .regular
+            let regular = sizeClass == .regular && proxy.size.width >= 660
+            let unit = ReferenceAppearance.pointsPerUnit(width: proxy.size.width)
+            let accent = Color(uiColor: NativeStyle.color(sb_panel_accent()))
+            let cardWidth = max(1, min((regular ? 736 : 820) * unit, proxy.size.width - 16))
+            let artHeight = 236 * unit
+            let pickedHint: CGFloat = snapshot.total > 1 && !snapshot.autoPick ? 70 * unit : 0
+            let estimated = artHeight + (snapshot.seasons.count > 1 ? 76 * unit : 0)
+                + 192 * unit + CGFloat(max(1, snapshot.rows.count)) * 128 * unit + pickedHint
             ZStack(alignment: regular ? .center : .bottom) {
                 Color.black.opacity(0.52).ignoresSafeArea()
                     .onTapGesture { model.close() }
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
-                    HStack {
-                        Text(panelText("Download episodes"))
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Button { model.close() } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.title3)
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel(panelText("Close"))
-                    }
-                    .padding(.leading, 16)
-                    .padding(.trailing, 6)
-                    .gesture(DragGesture(minimumDistance: 20).onEnded { gesture in
-                        if gesture.translation.height > 80 { model.close() }
-                    })
-                    Divider()
                     ScrollViewReader { scroll in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 12) {
-                                header.id("start")
+                                header(height: artHeight, width: cardWidth, unit: unit).id("start")
                                 if !snapshot.ready {
                                     ProgressView(panelText("Loading…")).frame(maxWidth: .infinity).padding(18)
                                 } else {
-                                    selectionControls
-                                    LazyVStack(spacing: 0) {
-                                        ForEach(snapshot.rows) { row in episode(row) }
+                                    selectionControls(unit: unit, accent: accent)
+                                        .padding(.horizontal, 16 * unit)
+                                    LazyVStack(spacing: 12 * unit) {
+                                        ForEach(snapshot.rows) { row in episode(row, unit: unit, accent: accent) }
                                     }
+                                    .padding(.horizontal, 16 * unit)
                                 }
                             }
-                            .padding(12)
+                            .padding(.bottom, 9)
                         }
                         .onChange(of: snapshot.season) { _ in scroll.scrollTo("start", anchor: .top) }
                     }
                     Divider()
-                    footer.padding(10)
+                    footer(unit: unit, accent: accent).padding(14 * unit)
                 }
-                .frame(width: max(1, min(600, proxy.size.width - 20)), height: max(1, min(730, proxy.size.height - 16)))
-                .background(Color(uiColor: .systemGroupedBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .frame(width: cardWidth, height: max(1, min(max(310, estimated), proxy.size.height - 16)))
+                .background(Color(uiColor: NativeStyle.color(0x14121c)))
+                .clipShape(RoundedRectangle(cornerRadius: 44 * unit, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 44 * unit, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 0.75))
                 .padding(.bottom, regular ? 0 : 6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -161,52 +153,92 @@ private struct EpisodeDownloadsView: View {
         }
     }
 
-    private var header: some View {
-        ZStack(alignment: .bottomLeading) {
-            NativeThumbnail(url: snapshot.backdrop, artwork: model.artwork, width: 576, height: 106, fill: true)
-                .frame(maxWidth: .infinity)
-            LinearGradient(colors: [.clear, .black.opacity(0.90)], startPoint: .top, endPoint: .bottom)
-            if snapshot.logo.isEmpty {
-                Text(snapshot.title).font(.title3.bold()).foregroundStyle(.white).lineLimit(2).padding(12)
-            } else {
-                NativeThumbnail(url: snapshot.logo, artwork: model.artwork, width: 160, height: 44, fill: false)
-                    .padding(12)
+    private func header(height: CGFloat, width: CGFloat, unit: CGFloat) -> some View {
+        ZStack {
+            NativeThumbnail(url: snapshot.backdrop, artwork: model.artwork, width: width, height: height, fill: true)
+            LinearGradient(stops: [
+                .init(color: .black.opacity(0.42), location: 0),
+                .init(color: .black.opacity(0.25), location: 0.46),
+                .init(color: Color(uiColor: NativeStyle.color(0x14121c)), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+            VStack(spacing: 7) {
+                if snapshot.logo.isEmpty {
+                    Text(snapshot.title).font(Font(ReferenceAppearance.font(38 * unit, weight: 800, textStyle: .title2)))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .accessibilityHidden(true)
+                } else {
+                    NativeThumbnail(url: snapshot.logo, artwork: model.artwork, width: width * 0.5, height: 86 * unit, fill: false)
+                }
+                Text(panelText("Download episodes"))
+                    .font(Font(ReferenceAppearance.font(25 * unit, weight: 800, textStyle: .headline)))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .foregroundStyle(Color(uiColor: ReferenceAppearance.text))
+            .padding(.top, 24 * unit)
+            VStack {
+                Button { model.close() } label: {
+                    Capsule().fill(.white.opacity(0.4))
+                        .frame(width: 60 * unit, height: max(3, 6 * unit))
+                        .frame(minWidth: 44, minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(panelText("Close"))
+                Spacer(minLength: 0)
             }
         }
-        .frame(height: 106)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .accessibilityLabel(snapshot.title)
+        .frame(height: height)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 20).onEnded { gesture in
+            if gesture.translation.height > 80 && gesture.translation.height > abs(gesture.translation.width) { model.close() }
+        })
     }
 
-    @ViewBuilder private var selectionControls: some View {
+    @ViewBuilder
+    private func selectionControls(unit: CGFloat, accent: Color) -> some View {
         if snapshot.seasons.count > 1 {
-            Menu {
-                ForEach(snapshot.seasons) { season in
-                    Button { model.action(SB_EPISODE_SEASON, index: season.id) } label: {
-                        Label(seasonLabel(season), systemImage: season.id == snapshot.season ? "checkmark" : "rectangle.stack")
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10 * unit) {
+                        ForEach(snapshot.seasons) { season in
+                            let selected = season.id == snapshot.season
+                            Button { model.action(SB_EPISODE_SEASON, index: season.id) } label: {
+                                Text(seasonLabel(season))
+                                    .font(Font(ReferenceAppearance.font(22 * unit, weight: 700, textStyle: .subheadline)))
+                                    .foregroundStyle(selected ? .black : .white)
+                                    .padding(.horizontal, 22 * unit)
+                                    .frame(minHeight: 44)
+                                    .background(selected ? .white : .white.opacity(0.055), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .id(season.id)
+                        }
                     }
                 }
-            } label: {
-                Label(snapshot.seasons.first { $0.id == snapshot.season }.map(seasonLabel) ?? "", systemImage: "chevron.up.chevron.down")
-                    .font(.headline)
-                    .frame(minHeight: 44)
+                .onAppear { scroll.scrollTo(snapshot.season, anchor: .center) }
+                .onChange(of: snapshot.season) { _ in scroll.scrollTo(snapshot.season, anchor: .center) }
             }
         }
         if !snapshot.rows.isEmpty {
-            Text(panelCountedText("{a} of {b} selected", ("a", snapshot.picked), ("b", snapshot.available)))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
             let all = snapshot.available > 0 && snapshot.picked == snapshot.available
-            HStack {
-                Button(panelText(all ? "Clear" : "Select all")) { model.action(all ? SB_EPISODE_CLEAR : SB_EPISODE_ALL) }
+            HStack(spacing: 5) {
+                Text(panelCountedText("{a} of {b} selected", ("a", snapshot.picked), ("b", snapshot.available)))
+                    .font(Font(ReferenceAppearance.font(21 * unit, weight: 700, textStyle: .footnote)))
+                    .foregroundStyle(.secondary)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
                 if snapshot.unwatched {
-                    Button { model.action(SB_EPISODE_UNWATCHED) } label: {
-                        Label(panelText("Unwatched only"), systemImage: snapshot.mode == 1 ? "checkmark" : "eye.slash")
-                    }
+                    Button(panelText("Unwatched only")) { model.action(SB_EPISODE_UNWATCHED) }
+                        .buttonStyle(.bordered)
+                        .tint(snapshot.mode == 1 ? accent : .secondary)
                 }
+                Button(panelText(all ? "Clear" : "Select all")) { model.action(all ? SB_EPISODE_CLEAR : SB_EPISODE_ALL) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(all ? .secondary : accent)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonBorderShape(.capsule)
             .disabled(snapshot.available == 0 || snapshot.busy)
         }
     }
@@ -216,17 +248,26 @@ private struct EpisodeDownloadsView: View {
         return season.selected == 0 ? title : "\(title) · \(season.selected.formatted())"
     }
 
-    private func episode(_ row: EpisodeDownload) -> some View {
+    private func episode(_ row: EpisodeDownload, unit: CGFloat, accent: Color) -> some View {
         let ready = row.state == SB_DL_DONE
         let selectable = row.state < 0 && !snapshot.busy
         let title = row.title.isEmpty ? panelCountedText("Episode {n}", ("n", row.number)) : row.title
         return Button { model.action(SB_EPISODE_TOGGLE, index: row.id) } label: {
             HStack(spacing: 10) {
-                NativeThumbnail(url: row.artwork, artwork: model.artwork, width: 92, height: 55, fill: true)
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                NativeThumbnail(url: row.artwork.isEmpty ? snapshot.backdrop : row.artwork, artwork: model.artwork,
+                                width: 168 * unit, height: 96 * unit, fill: true)
+                    .clipShape(RoundedRectangle(cornerRadius: 14 * unit))
+                    .overlay(alignment: .topLeading) {
+                        Text(row.number.formatted())
+                            .font(Font(ReferenceAppearance.font(17 * unit, weight: 900, textStyle: .caption2)))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 5))
+                            .padding(4)
+                    }
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.body.weight(.medium))
+                    Text(title).font(Font(ReferenceAppearance.font(25 * unit, weight: 700, textStyle: .body))).lineLimit(3)
                     Text("S\(row.season) E\(row.number)").font(.caption).foregroundStyle(.secondary)
                     if ready || row.watched {
                         Text(panelText(ready ? "Downloaded" : "Watched")).font(.caption).foregroundStyle(.secondary)
@@ -237,12 +278,22 @@ private struct EpisodeDownloadsView: View {
                     Text((Double(row.progress) / 100).formatted(.percent.precision(.fractionLength(0))))
                         .font(.caption.monospacedDigit())
                 } else {
-                    Image(systemName: ready ? "arrow.down.circle.fill" : row.picked ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
+                    Circle().strokeBorder(row.picked ? accent : .white.opacity(0.3), lineWidth: 1.5)
+                        .background(row.picked ? accent : .clear, in: Circle())
+                        .frame(width: 34 * unit, height: 34 * unit)
+                        .overlay {
+                            if ready || row.picked {
+                                let name = ready ? "ph_down" : "ph_check"
+                                if let icon = ReferenceAppearance.icon(name, size: 23 * unit) { Image(uiImage: icon).foregroundStyle(.white) }
+                            }
+                        }
                         .accessibilityHidden(true)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+            .padding(9 * unit)
+            .frame(maxWidth: .infinity, minHeight: 116 * unit, alignment: .leading)
+            .background(row.picked ? accent.opacity(0.16) : .white.opacity(0.028), in: RoundedRectangle(cornerRadius: 22 * unit))
+            .overlay(RoundedRectangle(cornerRadius: 22 * unit).strokeBorder(row.picked ? accent.opacity(0.58) : .clear, lineWidth: 0.8))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -250,11 +301,20 @@ private struct EpisodeDownloadsView: View {
         .accessibilityAddTraits(row.picked ? .isSelected : [])
     }
 
-    @ViewBuilder private var footer: some View {
+    @ViewBuilder private func footer(unit: CGFloat, accent: Color) -> some View {
         if snapshot.busy {
-            ProgressView(value: Double(snapshot.found), total: Double(max(1, snapshot.finding))) {
-                Text(panelCountedText("Finding streams  {a} of {b}", ("a", snapshot.found), ("b", snapshot.finding)))
-            }
+            let progress = min(1, max(0, CGFloat(snapshot.found) / CGFloat(max(1, snapshot.finding))))
+            Text(panelCountedText("Finding streams  {a} of {b}", ("a", snapshot.found), ("b", snapshot.finding)))
+                .font(Font(ReferenceAppearance.font(23 * unit, weight: 800, textStyle: .callout)))
+                .frame(maxWidth: .infinity, minHeight: max(44, 84 * unit))
+                .background {
+                    GeometryReader { frame in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.white.opacity(0.08))
+                            Capsule().fill(accent).frame(width: frame.size.width * progress)
+                        }
+                    }
+                }
         } else {
             VStack(spacing: 6) {
                 if snapshot.total <= 1 {
@@ -271,6 +331,8 @@ private struct EpisodeDownloadsView: View {
                         .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(accent)
                 .disabled(snapshot.total == 0)
             }
         }
