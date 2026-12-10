@@ -4,14 +4,14 @@ Library and Search use UIKit content, navigation and controls. The iOS binary
 excludes their legacy page renderers. Both still use the C application's
 account data, catalog requests, selection and playback routes. The shared card
 actions now use a UIKit sheet with the existing action policy, metadata and
-ratings. Cast discovery, detailed remote control and other playback dialogs
-still use their shared presenters.
+ratings. Cast discovery and playback controls use the shared services with native
+presenters.
 
 Downloads, sign-in and the startup screen also use UIKit. Download operations
 resolve the existing title and video IDs against the C store before changing a
 task. Filesystem capacity and artwork loads run off the UI thread. The service
 loop delivers app update callbacks and iPad film window actions regardless of
-which presenter is active. OpenGL pacing runs only for an OpenGL frame.
+which presenter is active. UIKit hosts the application and its playback surfaces.
 
 Library uses the existing filter counts, four sort orders, poster grid and
 viewing badges. Its native cast tray shows the receiver, playback state and
@@ -76,7 +76,7 @@ preview artwork and font loading run off the main thread.
 Addon management, external player selection, download deletion confirmation,
 log sharing and release notes are Settings routes on the same native stack.
 Arrange rows loads preview posters for visible rows through the bounded artwork
-queue. Shared profile and cast flows still use the original presenters. Check
+queue. The profile and cast flows use native presenters. Check
 returning to the same list position after opening those screens.
 
 - On iPad, scroll Settings and the sidebar, resize the window, dismiss the sidebar
@@ -85,3 +85,22 @@ returning to the same list position after opening those screens.
 - Verify saving Settings values from a fresh install and from existing data.
   Check external player choices, the Downloads folder picker and its cancel path,
   Appearance swatches, rearranging Home rows, subtitle fonts and About.
+
+## Visual comparison
+
+Use commit `4a934e156df27e2789c38afb4c0b191940214a26` as the visual reference.
+Capture the same profile, title, artwork, appearance settings, device orientation and
+window size in both builds. Check iPhone and iPad together with Arabic RTL.
+
+| Surface | Compare |
+| --- | --- |
+| Navigation and sidebar | Top and bottom placement, selection, Library counts, profile portraits and cast states |
+| Home and Library | Spotlight framing, filter pills, poster sizes, sort count, empty and loading states |
+| Settings and sign-in | Group spacing, scroll title, field focus, validation and keyboard positions |
+| Search and Downloads | Input placement, recent rows, result cards, transfer groups, progress and controls |
+| Title, streams and player | Artwork fades, action pills, provider states, seek marks, transport controls and trays |
+
+The packaged icon masks come from the reference SVG assets and their raster rules
+in `src/ui/icon.c`. Core Graphics renders the shared profile illustrations into
+cached images on a worker queue. PNG and build verification do not establish
+visual or performance acceptance on a device.
