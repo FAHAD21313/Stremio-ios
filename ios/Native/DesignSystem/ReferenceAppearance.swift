@@ -16,17 +16,23 @@ enum ReferenceAppearance {
 
     static func font(_ size: CGFloat, weight: Int, textStyle: UIFont.TextStyle) -> UIFont {
         let arabic = i18n_rtl() != 0
+        let rounded = max(1, (size * 4).rounded() / 4)
+        let category = UIApplication.shared.preferredContentSizeCategory
+        let key = "\(arabic)/\(weight)/\(rounded)/\(textStyle.rawValue)/\(category.rawValue)" as NSString
+        if let font = fontCache.object(forKey: key) { return font }
         let descriptor = arabic ? cairo : inter
         let systemWeight: UIFont.Weight = weight >= 900 ? .black : weight >= 800 ? .heavy :
             weight >= 700 ? .bold : weight >= 600 ? .semibold : .medium
         let font: UIFont
         if let descriptor {
             let variation = [NSNumber(value: 0x77676874): NSNumber(value: weight)] // wght
-            font = UIFont(descriptor: descriptor.addingAttributes([UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): variation]), size: size)
+            font = UIFont(descriptor: descriptor.addingAttributes([UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): variation]), size: rounded)
         } else {
-            font = .systemFont(ofSize: size, weight: systemWeight)
+            font = .systemFont(ofSize: rounded, weight: systemWeight)
         }
-        return UIFontMetrics(forTextStyle: textStyle).scaledFont(for: font)
+        let scaled = UIFontMetrics(forTextStyle: textStyle).scaledFont(for: font)
+        fontCache.setObject(scaled, forKey: key)
+        return scaled
     }
 
     static func icon(_ name: String, size: CGFloat, mirrored: Bool = false) -> UIImage? {
@@ -76,6 +82,12 @@ enum ReferenceAppearance {
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         return UIFont(name: postScriptName, size: 16)?.fontDescriptor
     }
+
+    private static let fontCache: NSCache<NSString, UIFont> = {
+        let cache = NSCache<NSString, UIFont>()
+        cache.countLimit = 96
+        return cache
+    }()
 
     private static let iconCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()

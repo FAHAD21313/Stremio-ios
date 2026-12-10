@@ -142,7 +142,7 @@ private struct CastSheetView: View {
                     else { CastDiscoveryView(model: model) }
                 }
                 .frame(width: max(1, min(600, proxy.size.width - 20)), height: max(1, min(690, proxy.size.height - 16)))
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background { ReferenceSheetBackground() }
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .padding(.bottom, regular ? 0 : 6)
             }

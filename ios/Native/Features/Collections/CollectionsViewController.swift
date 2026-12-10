@@ -41,7 +41,7 @@ private final class CollectionsViewController: UIViewController, UICollectionVie
     override func viewDidLoad() {
         super.viewDidLoad()
         view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(red: 15 / 255, green: 12 / 255, blue: 24 / 255, alpha: 1)
+        view.backgroundColor = ReferenceAppearance.page
         grid.backgroundColor = .clear
         grid.contentInsetAdjustmentBehavior = .never
         grid.alwaysBounceVertical = true
@@ -122,13 +122,14 @@ private final class CollectionsViewController: UIViewController, UICollectionVie
             chrome.updateLabels()
         }
         chrome.title.text = panelString(state.title)
+        chrome.title.isHidden = state.collection != 0
         let pending = state.pending != 0 || state.pending_open != 0
         if pending { if !spinner.isAnimating { spinner.startAnimating() } }
         else if spinner.isAnimating { spinner.stopAnimating() }
         status.text = !pending && state.count == 0 ? panelText(state.person != 0 ? "No films found for this person" : "None found") : nil
         status.isHidden = status.text == nil
         let model = CollectionPageHeader.Model(
-            imageURL: panelString(url), summary: panelString(state.subtitle), overview: panelString(state.overview),
+            title: panelString(state.title), imageURL: panelString(url), summary: panelString(state.subtitle), overview: panelString(state.overview),
             watched: state.watched == 0 ? "" : panelCountedText("{n} of {m} watched", ("n", Int(state.watched)), ("m", Int(state.count))),
             play: panelString(state.play_title), progress: state.play_progress,
             collection: state.collection != 0, person: state.person != 0, expanded: expanded,
@@ -162,6 +163,7 @@ private final class CollectionsViewController: UIViewController, UICollectionVie
     }
 
     private func configure(_ view: CollectionPageHeader) {
+        view.prepareLayout(width: grid.bounds.width, viewport: self.view.bounds.size)
         view.show(header, artwork: artwork) { [weak self] command in
             guard let self else { return }
             if let command { self.perform(command, at: nil) }
@@ -287,6 +289,7 @@ private final class CollectionsViewController: UIViewController, UICollectionVie
         guard header.collection || header.person && !header.imageURL.isEmpty else { return .zero }
         let width = collectionView.bounds.width
         guard width > 0 else { return .zero }
+        sizingHeader.prepareLayout(width: width, viewport: view.bounds.size)
         sizingHeader.show(header, artwork: nil, action: nil)
         let size = sizingHeader.systemLayoutSizeFitting(CGSize(width: width, height: 0),
             withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)

@@ -12,8 +12,14 @@ private final class LiveChannelsViewController: UIViewController, UICollectionVi
     private let still = UIImageView()
     private let selectedTitle = UILabel()
     private let selectedDetail = UILabel()
+    private let wordmark = UILabel()
+    private let channelStatus = UILabel()
+    private let ambient = CAGradientLayer()
     private let favorite = panelButton("star", label: "") {}
-    private let catalogs = UIButton(configuration: .tinted())
+    private let catalogs = UIScrollView()
+    private let catalogPills = UIStackView()
+    private var layoutUnit: CGFloat = 0.57
+    private var backdropColor: UInt32?
     private let loading = UIActivityIndicatorView(style: .medium)
     private let artwork = PosterArtwork()
     private let grid = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
@@ -32,7 +38,24 @@ private final class LiveChannelsViewController: UIViewController, UICollectionVi
     override func viewDidLoad() {
         super.viewDidLoad()
         view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = UIColor(red: 16 / 255, green: 14 / 255, blue: 23 / 255, alpha: 1)
+        view.backgroundColor = NativeStyle.color(0x0a090f)
+        chrome.title.isHidden = true
+        ambient.startPoint = CGPoint(x: 0.5, y: 0)
+        ambient.endPoint = CGPoint(x: 0.5, y: 0.72)
+        view.layer.insertSublayer(ambient, at: 0)
+        wordmark.font = ReferenceAppearance.font(30, weight: 900, textStyle: .largeTitle)
+        wordmark.adjustsFontSizeToFitWidth = true
+        wordmark.minimumScaleFactor = 0.5
+        wordmark.accessibilityTraits = .header
+        wordmark.textColor = .white
+        channelStatus.font = ReferenceAppearance.font(10, weight: 800, textStyle: .caption2)
+        channelStatus.textAlignment = .center
+        channelStatus.textColor = .white
+        channelStatus.clipsToBounds = true
+        channelStatus.isHidden = true
+        channelStatus.layer.cornerRadius = 9
+        channelStatus.heightAnchor.constraint(greaterThanOrEqualToConstant: 18).isActive = true
+        channelStatus.setContentCompressionResistancePriority(.required, for: .horizontal)
         view.tintColor = UIColor(red: 0.77, green: 0.69, blue: 1, alpha: 1)
 
         video.backgroundColor = .black
@@ -65,28 +88,46 @@ private final class LiveChannelsViewController: UIViewController, UICollectionVi
             label.numberOfLines = 2
         }
         selectedDetail.textColor = .secondaryLabel
-        let text = UIStackView(arrangedSubviews: [selectedTitle, selectedDetail])
+        let name = UIStackView(arrangedSubviews: [selectedTitle, channelStatus])
+        name.spacing = 6
+        name.alignment = .center
+        let text = UIStackView(arrangedSubviews: [name, selectedDetail])
         text.axis = .vertical
         text.spacing = 3
         favorite.addAction(UIAction { [weak self] _ in self?.action(SB_LIVE_FAVORITE) }, for: .touchUpInside)
         let play = panelButton("play.fill", label: panelText("Play")) { [weak self] in self?.action(SB_LIVE_WATCH) }
+        play.configuration?.image = ReferenceAppearance.icon("p_play", size: 25)
+        play.configuration?.background.backgroundColor = ReferenceAppearance.text
+        play.configuration?.baseForegroundColor = ReferenceAppearance.page
+        play.configuration?.cornerStyle = .capsule
         let actions = UIStackView(arrangedSubviews: [text, favorite, play])
         actions.alignment = .center
         actions.spacing = 4
 
         previewStack.axis = .vertical
         previewStack.spacing = 7
+        previewStack.addArrangedSubview(wordmark)
         previewStack.addArrangedSubview(video)
         previewStack.addArrangedSubview(actions)
         channelsStack.axis = .vertical
         channelsStack.spacing = 8
         channelsStack.addArrangedSubview(catalogs)
         channelsStack.addArrangedSubview(grid)
-        catalogs.showsMenuAsPrimaryAction = true
-        catalogs.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        catalogs.configuration?.image = UIImage(systemName: "chevron.up.chevron.down")
-        catalogs.configuration?.imagePlacement = .trailing
-        catalogs.configuration?.imagePadding = 8
+        catalogs.showsHorizontalScrollIndicator = false
+        catalogs.contentInsetAdjustmentBehavior = .never
+        catalogPills.spacing = 6
+        catalogPills.translatesAutoresizingMaskIntoConstraints = false
+        catalogs.addSubview(catalogPills)
+        let pillsHeight = catalogPills.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        pillsHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            pillsHeight,
+            catalogPills.heightAnchor.constraint(equalTo: catalogs.frameLayoutGuide.heightAnchor),
+            catalogPills.topAnchor.constraint(equalTo: catalogs.contentLayoutGuide.topAnchor),
+            catalogPills.bottomAnchor.constraint(equalTo: catalogs.contentLayoutGuide.bottomAnchor),
+            catalogPills.leadingAnchor.constraint(equalTo: catalogs.contentLayoutGuide.leadingAnchor),
+            catalogPills.trailingAnchor.constraint(equalTo: catalogs.contentLayoutGuide.trailingAnchor)
+        ])
         stage.axis = .vertical
         stage.spacing = 10
         stage.addArrangedSubview(previewStack)
@@ -137,7 +178,23 @@ private final class LiveChannelsViewController: UIViewController, UICollectionVi
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let frame = view.safeAreaLayoutGuide.layoutFrame
-        let nextSplit = frame.width >= 680 && frame.width > frame.height
+        let nextUnit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        if abs(nextUnit - layoutUnit) > 0.005 {
+            layoutUnit = nextUnit
+            wordmark.font = ReferenceAppearance.font(54 * nextUnit, weight: 900, textStyle: .largeTitle)
+            selectedTitle.font = ReferenceAppearance.font(42 * nextUnit, weight: 800, textStyle: .title2)
+            selectedDetail.font = ReferenceAppearance.font(22 * nextUnit, weight: 600, textStyle: .footnote)
+            if let layout = grid.collectionViewLayout as? UICollectionViewFlowLayout {
+                layout.minimumInteritemSpacing = 14 * nextUnit
+                layout.minimumLineSpacing = 14 * nextUnit
+            }
+            grid.collectionViewLayout.invalidateLayout()
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ambient.frame = view.bounds
+        CATransaction.commit()
+        let nextSplit = frame.width >= 680 && frame.width > frame.height * 1.15
         if split != nextSplit {
             split = nextSplit
             stage.axis = split ? .horizontal : .vertical
@@ -147,7 +204,7 @@ private final class LiveChannelsViewController: UIViewController, UICollectionVi
             grid.collectionViewLayout.invalidateLayout()
         }
         let width = max(0, (frame.width - 24) * (split ? 0.44 : 1))
-        let height = max(54, min(width * 9 / 16, frame.height * (split ? 0.45 : 0.30)))
+        let height = max(54, min(width * 9 / 16, frame.height * (split ? 0.45 : 0.40)))
         if previewHeight?.constant != height { previewHeight?.constant = height }
     }
 
@@ -189,12 +246,18 @@ private final class LiveChannelsViewController: UIViewController, UICollectionVi
         if listChanged || tabChanged {
             view.semanticContentAttribute = i18n_rtl() != 0 ? .forceRightToLeft : .forceLeftToRight
             chrome.updateLabels()
-            chrome.title.text = panelText("Live TV")
+            let translated = panelText("All channels")
+            wordmark.text = translated.utf8.allSatisfy { $0 < 128 } ? translated.uppercased() : translated
             showCatalogs(state.tabs)
             grid.reloadData()
             if tabChanged { scrollTop(animated: false) }
         }
         if count == 0 { loading.startAnimating() } else { loading.stopAnimating() }
+        let tint = sb_panel_accent()
+        if backdropColor != tint {
+            backdropColor = tint
+            ambient.colors = [ReferenceAppearance.tint(tint, alpha: 0.40).cgColor, ReferenceAppearance.tint(tint, alpha: 0).cgColor]
+        }
         showSelected(sb_live_channel(revision, 0, -1), preview: state.preview != 0)
         if state.preview != 0 && video.window != nil { sb_live_preview_host(Unmanaged.passUnretained(video).toOpaque()) }
         else { sb_live_preview_host(nil) }
@@ -209,25 +272,38 @@ private final class LiveChannelsViewController: UIViewController, UICollectionVi
 
     private func showCatalogs(_ tabCount: Int32) {
         let displayedRevision = revision
-        let choices = (0..<tabCount).map { index in
+        let before = catalogs.contentOffset
+        catalogPills.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for index in 0..<max(0, tabCount) {
             let tab = sb_live_tab(displayedRevision, index)
-            let title = panelString(tab.name)
-            return UIAction(title: "\(title) · \(Int(tab.count).formatted())", state: index == currentTab ? .on : .off) { [weak self] _ in
+            let title = "\(panelString(tab.name))  \(Int(tab.count).formatted())"
+            let selected = index == currentTab
+            var configuration = ReferenceAppearance.pill(title, unit: layoutUnit)
+            if selected { configuration.background.backgroundColor = ReferenceAppearance.tint(sb_panel_accent(), alpha: 0.74) }
+            let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
                 sb_live_select_tab(displayedRevision, 0, index)
                 self?.nextUpdate = 0
                 self?.update()
-            }
+            })
+            if selected { button.accessibilityTraits.insert(.selected) }
+            catalogPills.addArrangedSubview(button)
         }
-        catalogs.menu = UIMenu(children: choices)
-        let tab = sb_live_tab(displayedRevision, currentTab)
-        catalogs.configuration?.title = panelString(tab.name)
-        catalogs.isHidden = choices.isEmpty
+        catalogs.isHidden = tabCount <= 0
+        catalogs.setContentOffset(before, animated: false)
     }
 
     private func showSelected(_ channel: SBChannelTile, preview: Bool) {
         let title = panelString(channel.name)
         let status = channel.reach > 0 ? panelText("LIVE") : channel.reach < 0 ? panelText("Off air") : ""
-        let detail = [panelString(channel.catalog), status].filter { !$0.isEmpty }.joined(separator: " · ")
+        let detail = panelString(channel.catalog)
+        let badge = status.isEmpty ? "" : "  \(status)  "
+        if channelStatus.text != badge {
+            channelStatus.text = badge
+            channelStatus.accessibilityLabel = status
+            channelStatus.isHidden = status.isEmpty
+            channelStatus.backgroundColor = channel.reach > 0 ? NativeStyle.color(0xd52a2a)
+                : UIColor.white.withAlphaComponent(0.13)
+        }
         if selectedTitle.text != title { selectedTitle.text = title }
         if selectedDetail.text != detail { selectedDetail.text = detail }
         let pinned = channel.favorite != 0
@@ -278,8 +354,9 @@ private final class LiveChannelsViewController: UIViewController, UICollectionVi
     func collectionView(_ collectionView: UICollectionView, layout: UICollectionViewLayout,
                         sizeForItemAt indexPath: IndexPath) -> CGSize {
         let available = max(64, collectionView.bounds.width)
-        let columns = max(2, Int(available / 146))
-        let width = floor((available - CGFloat(columns - 1) * 10) / CGFloat(columns))
+        let units = available / layoutUnit
+        let columns = units >= 1300 ? 6 : units >= 1050 ? 5 : units >= 860 ? 4 : units >= 520 ? 3 : 2
+        let width = floor((available - CGFloat(columns - 1) * 14 * layoutUnit) / CGFloat(columns))
         return CGSize(width: width, height: floor(width * 0.56) + UIFont.preferredFont(forTextStyle: .footnote).lineHeight * 2 + 9)
     }
 
