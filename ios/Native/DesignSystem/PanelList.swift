@@ -84,6 +84,13 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
     var pointScale: CGFloat = 0.57 {
         didSet { if oldValue != pointScale { metricsChanged = true } }
     }
+    var releaseNotes = false {
+        didSet {
+            guard oldValue != releaseNotes else { return }
+            metricsChanged = true
+            table.separatorStyle = releaseNotes ? .none : .singleLine
+        }
+    }
     var trailingMenuIcons = false {
         didSet { if oldValue != trailingMenuIcons { metricsChanged = true } }
     }
@@ -158,6 +165,7 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
     }
 
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        if releaseNotes { return 0.01 }
         guard usesReferenceStyle else { return UITableView.automaticDimension }
         if sections[section].title.isEmpty { return section == 0 ? 0.01 : (presentation == .cardMenu ? 8 : 18) * pointScale }
         return UIFontMetrics(forTextStyle: .footnote).scaledValue(for: (sidebar ? 48 : 58) * pointScale)
@@ -240,6 +248,17 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
             content.imageProperties.tintColor = UIColor.white.withAlphaComponent(selected ? 1 : 0.84)
             content.imageProperties.reservedLayoutSize = CGSize(width: faceSize, height: faceSize)
         }
+        if releaseNotes {
+            content.image = ReferenceAppearance.icon(row.symbol, size: 36 * pointScale)
+                ?? ReferenceAppearance.icon("check", size: 36 * pointScale)
+            content.imageProperties.tintColor = ReferenceAppearance.text
+            content.imageProperties.reservedLayoutSize = CGSize(width: 48 * pointScale, height: 40 * pointScale)
+            content.imageToTextPadding = 16 * pointScale
+            content.textProperties.font = ReferenceAppearance.font(25 * pointScale, weight: 700, textStyle: .body)
+            content.secondaryTextProperties.font = ReferenceAppearance.font(21 * pointScale, weight: 500, textStyle: .footnote)
+            content.secondaryTextProperties.color = ReferenceAppearance.secondary
+            content.secondaryTextProperties.numberOfLines = tableView.traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 3
+        }
         let trailingGlyph = presentation == .cardMenu && trailingMenuIcons
             ? content.image : nil
         if presentation == .cardMenu {
@@ -255,7 +274,9 @@ final class PanelList: NSObject, UITableViewDataSource, UITableViewDelegate {
         }
         cell.selectionStyle = actionable ? .default : .none
         var background = UIBackgroundConfiguration.listGroupedCell()
-        if sidebar {
+        if releaseNotes {
+            background = .clear()
+        } else if sidebar {
             background = .clear()
             background.backgroundColor = selected ? ReferenceAppearance.tint(accent, alpha: 0.34) : .clear
             background.cornerRadius = 40 * pointScale

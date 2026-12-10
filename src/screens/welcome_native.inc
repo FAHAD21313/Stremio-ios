@@ -13,7 +13,7 @@ SBNativeGuide sb_guide_snapshot(SBPanelEmit emit, void *context) {
   const Item *art = nsi ? &SI[(W.cur + W.step) % nsi] : NULL;
   const char *support = W.tipWant ? welcome_github_url() : welcome_support_url();
   if (emit && page->pv == PV_NEWS) {
-    for (int i = 0; i < W.nnews; ++i) emit(context, &(SBPanelRow){ .kind = SB_PANEL_TEXT, .title = T(W.news[i].t), .detail = T(W.news[i].x) });
+    for (int i = 0; i < W.nnews; ++i) emit(context, &(SBPanelRow){ .kind = SB_PANEL_TEXT, .title = T(W.news[i].t), .detail = T(W.news[i].x), .symbol = W.news[i].ic });
     if (W.note[0]) emit(context, &(SBPanelRow){ .kind = SB_PANEL_TEXT, .title = T(W.note) });
   } else if (emit) {
     static const char *navigation[] = { "Settings", "Search", "Home", "Back" };
@@ -22,7 +22,7 @@ SBNativeGuide sb_guide_snapshot(SBPanelEmit emit, void *context) {
       if (page->pv == PV_CUSTOM && i == 0) word = "Arrange rows";
       if (page->pv == PV_CUSTOM && i == 1) word = "Subtitles";
       if (page->pv == PV_CUSTOM && i == 2) word = "Settings";
-      emit(context, &(SBPanelRow){ .kind = SB_PANEL_LINK, .title = T(word), .argument = i,
+      emit(context, &(SBPanelRow){ .kind = SB_PANEL_LINK, .title = T(word), .argument = i, .symbol = page->ic[i],
         .flags = (i == W.step ? SB_PANEL_SELECTED : 0) | (page->ctl && i == page->nb - 1 ? SB_PANEL_ACTION_ID : 0) });
     }
   }

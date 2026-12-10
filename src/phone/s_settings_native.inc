@@ -35,16 +35,12 @@ static void panel_options(SettingsRows rows, const char *title, const char *symb
                                       .options = options, .option_count = count});
 }
 
-enum { D_ADDON_ADD = P_N, D_ADDON_DETAILS, D_PLAYERS, D_DELETE_DOWNLOADS, D_LOGS, D_NEWS };
+enum { D_ADDON_ADD = P_N, D_ADDON_DETAILS, D_PLAYERS, D_DELETE_DOWNLOADS, D_LOGS };
 static int nativeDialog;
 static char nativeAddonKey[SB_ADDON_BASE];
-int ph_whatsnew_native_load(void);
-void ph_whatsnew_native_rows(SBPanelEmit emit, void *context);
-void ph_whatsnew_native_seen(void);
 
 static int native_settings_close_dialog(void) {
   if (!nativeDialog) return 0;
-  if (nativeDialog == D_NEWS) ph_whatsnew_native_seen();
   nativeDialog = 0;
   return 1;
 }
@@ -56,7 +52,6 @@ static void panel_dialog_open(int dialog, int unused) {
   (void)unused;
   if (dialog == D_PLAYERS) xp_load();
   if (dialog == D_LOGS) { LG.state = 2; LG.out[0] = 0; }
-  if (dialog == D_NEWS && !ph_whatsnew_native_load()) return;
   nativeDialog = dialog;
 }
 static void native_settings_logs(void) { panel_dialog_open(D_LOGS, 0); }
@@ -158,12 +153,7 @@ static void panel_dialog(SettingsRows rows, int page) {
       }
       panel_link(rows, T("Close"), NULL, NULL, panel_dialog_close, 0);
       break;
-    case D_NEWS:
-      ph_whatsnew_native_rows(rows.emit, rows.context);
-      if (*welcome_support_url()) panel_link(rows, T("Support"), NULL, "heart", url_act, 0);
-      if (*welcome_github_url()) panel_link(rows, "GitHub", NULL, "star", url_act, 1);
-      panel_link(rows, T("Continue"), NULL, NULL, panel_dialog_close, 0);
-      break;
+
   }
 }
 static void panel_main(SettingsRows rows) {
@@ -328,7 +318,7 @@ static void panel_about(SettingsRows rows) {
     state == UPD_NONE ? T("You have the latest version") : NULL;
   panel_row(rows, SB_PANEL_LINK, state == UPD_CHECKING ? SB_PANEL_DISABLED : 0,
             T("Check for updates"), status, "arrow.clockwise", check_act, 0);
-  panel_link(rows, T("What\xe2\x80\x99s new"), T1("Version {v}", "v", update_current()), "sparkles", panel_dialog_open, D_NEWS);
+  panel_link(rows, T("What\xe2\x80\x99s new"), T1("Version {v}", "v", update_current()), "sparkles", news_act, 0);
   panel_link(rows, T("Share logs"), S.code[0] ? T1("Code {c}: give it with what happened", "c", S.code) :
              T("Share the code and describe the issue"), "doc.text", panel_dialog_open, D_LOGS);
   if (crashrep_available()) panel_toggle(rows, T("Send crash and device reports"), NULL, "crashReports", 1);

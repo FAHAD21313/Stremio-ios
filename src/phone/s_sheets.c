@@ -443,16 +443,21 @@ static int wn_load(void) {
   cJSON_Delete(j); return WN.n; }
 #ifdef SB_IOS
 #include "phone/ios/native_panels.h"
-int ph_whatsnew_native_load(void) { return WN.n || wn_load(); }
-void ph_whatsnew_native_seen(void) { wn_gone(); }
 void ph_whatsnew_native_rows(SBPanelEmit emit, void *context) {
   emit(context, &(SBPanelRow){.kind = SB_PANEL_SECTION, .title = WN.ver});
   for (int i = 0; i < WN.n; i++) {
-    emit(context, &(SBPanelRow){.kind = SB_PANEL_TEXT, .title = T(WN.t[i]), .detail = WN.x[i][0] ? T(WN.x[i]) : ""});
+    emit(context, &(SBPanelRow){.kind = SB_PANEL_TEXT, .title = T(WN.t[i]),
+      .detail = WN.x[i][0] ? T(WN.x[i]) : "", .symbol = WN.ic[i][0] ? WN.ic[i] : "check"});
   }
 }
 #endif
-void ph_whatsnew_show(void) { if (wn_load()) ph_sheet_open(&wnSheet); } /* Settings > About */
+void ph_whatsnew_show(void) {
+#ifdef SB_IOS
+  if (WN.n || wn_load()) ph_sheet_open(&wnSheet);
+#else
+  if (wn_load()) ph_sheet_open(&wnSheet);
+#endif
+} /* Settings > About */
 void ph_whatsnew_check(void) {
   if (getenv("SB_NO_WHATSNEW")) return; /* (development: a scripted run under it) */
   if (!wn_load()) return; /* (the one loader: a line alone, "And much more.", is read as Settings > About reads it; this copy had dropped it) */

@@ -480,10 +480,10 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
     private func open(_ content: Content, menu: Bool, cell: UIView?) {
         if content == .rate && !menu {
             guard presentedViewController == nil, sb_rate_start() != 0 else { return }
-            let controller = UIHostingController(rootView: NavigationView { RateTitlesView() }.navigationViewStyle(.stack))
-            controller.modalPresentationStyle = .pageSheet
-            controller.sheetPresentationController?.detents = [.large()]
-            controller.sheetPresentationController?.prefersGrabberVisible = true
+            let controller = UIHostingController(rootView: RateTitlesView())
+            controller.view.backgroundColor = .clear
+            controller.modalPresentationStyle = .overFullScreen
+            controller.modalTransitionStyle = .crossDissolve
             present(controller, animated: true)
             return
         }
