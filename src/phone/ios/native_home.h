@@ -14,7 +14,7 @@ typedef struct {
 } SBHomeState;
 typedef struct {
   SBLibraryCard card;
-  int live, all_channels;
+  int live, all_channels, favorite;
 } SBHomeCard;
 typedef struct {
   const char *title;
@@ -30,6 +30,7 @@ const char *sb_home_category_title(int slot);
 void sb_home_arrange(int slot);
 int sb_home_moods(int *choices, size_t capacity, int *selected);
 const char *sb_home_mood_title(int mood);
+const char *sb_home_mood_icon(int mood);
 void sb_home_pick_mood(int mood);
 typedef struct {
   int index, count, can_undo;

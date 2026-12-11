@@ -5,11 +5,15 @@ final class HomeShelfHeader: UICollectionReusableView {
     private let title = UILabel()
     private let chips = UIStackView()
     private let scroll = UIScrollView()
+    private let moodRow = UIStackView()
+    private let mainMood = UIButton(type: .system)
     private var arrange: (() -> Void)?
     private var pick: ((Int32) -> Void)?
     private var lastTitles: [String] = []
     private var lastMoods: [Int32] = []
     private var lastSelected: Int32 = -1
+    private var lastUnit: CGFloat = 0
+    private var lastAccent: UInt32 = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -21,11 +25,17 @@ final class HomeShelfHeader: UICollectionReusableView {
         title.isUserInteractionEnabled = true
         title.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(hold(_:))))
         scroll.showsHorizontalScrollIndicator = false
-        scroll.isHidden = true
+        moodRow.isHidden = true
+        moodRow.alignment = .center
+        moodRow.spacing = 6
+        moodRow.addArrangedSubview(mainMood)
+        moodRow.addArrangedSubview(scroll)
+        mainMood.setContentHuggingPriority(.required, for: .horizontal)
+        mainMood.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(hold(_:))))
         chips.spacing = 5
         chips.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(chips)
-        let stack = UIStackView(arrangedSubviews: [title, scroll])
+        let stack = UIStackView(arrangedSubviews: [title, moodRow])
         stack.axis = .vertical
         stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -45,103 +55,60 @@ final class HomeShelfHeader: UICollectionReusableView {
 
     required init?(coder: NSCoder) { nil }
 
-    func configure(title: String, moods: [(Int32, String)], selected: Int32,
+    func configure(title: String, moods: [(Int32, String)], selected: Int32, unit: CGFloat, accent: UInt32,
                    arrange: @escaping () -> Void, pick: @escaping (Int32) -> Void) {
         self.title.text = title
+        self.title.font = ReferenceAppearance.font(30 * unit, weight: 800, textStyle: .title2)
+        self.title.textColor = ReferenceAppearance.text
         self.arrange = arrange
         self.pick = pick
-        self.title.accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: panelText("Arrange rows")) { _ in arrange(); return true }
-        ]
+        let arrangeAction = UIAccessibilityCustomAction(name: panelText("Arrange rows")) { _ in arrange(); return true }
+        self.title.accessibilityCustomActions = [arrangeAction]
+        mainMood.accessibilityCustomActions = [arrangeAction]
         let choices = moods.map { $0.0 }
         let labels = moods.map { $0.1 }
-        guard choices != lastMoods || labels != lastTitles || selected != lastSelected else { return }
+        guard choices != lastMoods || labels != lastTitles || selected != lastSelected ||
+              abs(lastUnit - unit) > 0.005 || lastAccent != accent else { return }
         lastMoods = choices
         lastTitles = labels
         lastSelected = selected
-        scroll.isHidden = choices.isEmpty
+        lastUnit = unit
+        lastAccent = accent
+        self.title.isHidden = !choices.isEmpty
+        moodRow.isHidden = choices.isEmpty
         chips.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (value, label) in moods {
-            var config = value == selected ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
-            config.cornerStyle = .capsule
-            config.title = label
+        let mainIdentity = UIAction.Identifier("main-mood")
+        mainMood.removeAction(identifiedBy: mainIdentity, for: .touchUpInside)
+        guard let main = moods.first else { return }
+        mainMood.configuration = style(main.1, value: main.0, selected: selected < 0 || main.0 == selected,
+                                       unit: unit, accent: accent, main: true)
+        mainMood.addAction(UIAction(identifier: mainIdentity) { [weak self] _ in
+            self?.pick?(main.0)
+        }, for: .touchUpInside)
+        mainMood.accessibilityTraits = selected < 0 || main.0 == selected ? [.button, .selected] : .button
+        for (value, label) in moods.dropFirst() {
+            let config = style(label, value: value, selected: value == selected, unit: unit, accent: accent, main: false)
             let chip = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.pick?(value) })
-            chip.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            let minHeight = chip.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+            minHeight.priority = .defaultHigh
+            minHeight.isActive = true
             if value == selected { chip.accessibilityTraits.insert(.selected) }
             chips.addArrangedSubview(chip)
         }
     }
 
+    private func style(_ title: String, value: Int32, selected: Bool, unit: CGFloat, accent: UInt32,
+                       main: Bool) -> UIButton.Configuration {
+        let name = panelString(sb_home_mood_icon(value))
+        var configuration = ReferenceAppearance.pill(title, unit: unit,
+            icon: ReferenceAppearance.icon(name, size: (main ? 36.0 : 26.0) * unit))
+        configuration.background.backgroundColor = selected
+            ? ReferenceAppearance.tint(accent, alpha: 0.36) : UIColor.white.withAlphaComponent(0.055)
+        if main {
+            configuration.contentInsets = .init(top: 11, leading: 12, bottom: 11, trailing: 12)
+        }
+        return configuration
+    }
+
     @objc private func hold(_ gesture: UILongPressGestureRecognizer) { if gesture.state == .began { arrange?() } }
-}
-
-@MainActor
-final class HomeChannelCell: UICollectionViewCell {
-    private let picture = UIImageView()
-    private let name = UILabel()
-    private let status = UIImageView()
-    private var imageURL: String?
-    private var artworkRequest: Operation?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isAccessibilityElement = true
-        accessibilityTraits = .button
-        picture.contentMode = .scaleAspectFit
-        picture.clipsToBounds = true
-        picture.layer.cornerRadius = 34
-        picture.backgroundColor = NativeStyle.surface
-        picture.tintColor = .white
-        name.font = .preferredFont(forTextStyle: .caption1)
-        name.adjustsFontForContentSizeCategory = true
-        name.textColor = .label
-        name.numberOfLines = 2
-        name.textAlignment = .center
-        for element in [picture, name, status] {
-            element.translatesAutoresizingMaskIntoConstraints = false
-            contentView.addSubview(element)
-        }
-        NSLayoutConstraint.activate([
-            picture.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
-            picture.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            picture.widthAnchor.constraint(equalToConstant: 68),
-            picture.heightAnchor.constraint(equalToConstant: 68),
-            name.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 2),
-            name.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -2),
-            name.topAnchor.constraint(equalTo: picture.bottomAnchor, constant: 5),
-            status.topAnchor.constraint(equalTo: picture.topAnchor),
-            status.leadingAnchor.constraint(equalTo: picture.leadingAnchor),
-            status.heightAnchor.constraint(equalToConstant: 16),
-            status.widthAnchor.constraint(equalToConstant: 16)
-        ])
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        artworkRequest?.cancel()
-        artworkRequest = nil
-        imageURL = nil
-        accessibilityCustomActions = nil
-    }
-
-    func show(title: String, url: String, state: Int32, allChannels: Bool, artwork: PosterArtwork) {
-        if name.text != title { name.text = title; accessibilityLabel = title }
-        status.isHidden = state == 0 || allChannels
-        if !status.isHidden {
-            status.image = UIImage(systemName: state > 0 ? "record.circle.fill" : "slash.circle.fill")
-            status.tintColor = state > 0 ? .systemRed : .tertiaryLabel
-        }
-        accessibilityValue = status.isHidden ? nil : panelText(state > 0 ? "Live" : "Off air")
-        guard imageURL != url else { return }
-        artworkRequest?.cancel()
-        imageURL = url
-        let symbol = UIImage.SymbolConfiguration(pointSize: 26)
-        picture.image = UIImage(systemName: allChannels ? "rectangle.grid.2x2" : "tv", withConfiguration: symbol)
-        artworkRequest = artwork.request(poster: url, backdrop: "", pixels: 150) { [weak self] result in
-            guard let self, self.imageURL == url, let result else { return }
-            self.picture.image = result.image
-        }
-    }
 }

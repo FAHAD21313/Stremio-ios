@@ -54,6 +54,8 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
     private var heroItems: [HomeSpotlightItem] = []
     private var heroSelected = 0
     private var lastHeroRead: CFTimeInterval = 0
+    private var wallRevision: UInt32?
+    private var wallURLs: [String] = []
     private var posterURL = [CChar](repeating: 0, count: 1200)
     private var backdropURL = [CChar](repeating: 0, count: 1200)
 
@@ -311,24 +313,25 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
                 else if landscape { height = max(245, viewport.height * 0.74) }
                 else { height = max(245, width * 1.02) }
             } else if shelf.slot == SB_HOME_CONTINUE || shelf.slot == SB_HOME_UPCOMING {
-                itemWidth = .absolute(width > 650 ? 250 : 198)
-                height = width > 650 ? 152 : 128
+                itemWidth = .absolute(320 * unit)
+                height = 180 * unit
             } else if shelf.slot == SB_HOME_LIVE {
-                itemWidth = .absolute(96)
-                height = 122
+                itemWidth = .absolute(148 * unit)
+                let line = ReferenceAppearance.font(23 * unit, weight: 600, textStyle: .caption1).lineHeight
+                height = 148 * unit + line + 15 * unit
             } else {
-                itemWidth = .absolute(width > 650 ? 142 : 112)
-                height = width > 650 ? 213 : 168
+                itemWidth = .absolute(200 * unit)
+                height = 300 * unit
             }
             let size = NSCollectionLayoutSize(widthDimension: itemWidth, heightDimension: .absolute(height))
             let item = NSCollectionLayoutItem(layoutSize: size)
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: size, subitems: [item])
             let section = NSCollectionLayoutSection(group: group)
             section.orthogonalScrollingBehavior = spotlight ? .none : .continuous
-            section.interGroupSpacing = 14 * unit
+            section.interGroupSpacing = (shelf.slot == SB_HOME_LIVE ? 22.0 : 14.0) * unit
             section.contentInsets = spotlight
                 ? .init(top: 0, leading: 0, bottom: 14 * unit, trailing: 0)
-                : .init(top: 0, leading: 28 * unit, bottom: 26 * unit, trailing: 28 * unit)
+                : .init(top: 0, leading: 28 * unit, bottom: 36 * unit, trailing: 28 * unit)
             if !spotlight {
                 let titleSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(48))
                 section.boundarySupplementaryItems = [.init(layoutSize: titleSize,
@@ -375,7 +378,8 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
             let count = sb_home_moods(&choices, capacity, &selected)
             moods = choices.prefix(Int(count)).map { ($0, panelString(sb_home_mood_title($0))) }
         }
-        header.configure(title: shelf.title, moods: moods, selected: selected, arrange: {
+        let unit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        header.configure(title: shelf.title, moods: moods, selected: selected, unit: unit, accent: sb_panel_accent(), arrange: {
             sb_home_arrange(shelf.slot)
         }, pick: { [weak self] mood in
             sb_home_pick_mood(mood)
@@ -446,8 +450,21 @@ private final class HomeViewController: UIViewController, UICollectionViewDelega
 
     private func configureChannel(_ cell: HomeChannelCell, shelf: Shelf, index: Int) {
         guard let item = readCard(shelf: shelf, index: index) else { return }
-        cell.show(title: panelString(item.card.title), url: panelString(posterURL), state: item.live,
-                  allChannels: item.all_channels != 0, artwork: artwork)
+        let title = panelString(item.card.title)
+        let url = panelString(posterURL)
+        let all = item.all_channels != 0
+        if all && wallRevision != shelf.revision {
+            wallRevision = shelf.revision
+            let urls = (0..<min(10, shelf.count)).compactMap { index -> String? in
+                guard let next = readCard(shelf: shelf, index: index), next.all_channels == 0 else { return nil }
+                let art = panelString(posterURL)
+                return art.isEmpty ? nil : art
+            }
+            wallURLs = Array(urls.prefix(9))
+        }
+        let unit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        cell.show(title: title, url: url, reach: item.live, allChannels: all, pinned: item.favorite != 0,
+                  wallURLs: all ? wallURLs : [], unit: unit, artwork: artwork)
         cell.accessibilityCustomActions = item.all_channels != 0 ? nil : [
             UIAccessibilityCustomAction(name: panelText("More options")) { [weak self, weak cell] _ in
                 self?.open(.card(shelf.slot, index), menu: true, cell: cell)

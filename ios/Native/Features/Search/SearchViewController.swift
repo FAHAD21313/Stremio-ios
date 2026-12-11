@@ -572,7 +572,9 @@ private final class SearchViewController: UIViewController, UITextFieldDelegate,
     private func posterSection(_ environment: NSCollectionLayoutEnvironment) -> NSCollectionLayoutSection {
         let width = environment.container.effectiveContentSize.width
         let useShelf = wide && catalogCount > 1
-        let side = min(148, width * 0.34)
+        let side = 200 * unit
+        let margin = 28 * unit
+        let gap = 14 * unit
         let section: NSCollectionLayoutSection
         if useShelf {
             let size = NSCollectionLayoutSize(widthDimension: .absolute(side), heightDimension: .absolute(side * 1.5))
@@ -580,20 +582,20 @@ private final class SearchViewController: UIViewController, UITextFieldDelegate,
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: size, subitems: [item])
             section = NSCollectionLayoutSection(group: group)
             section.orthogonalScrollingBehavior = .continuous
-            section.interGroupSpacing = 10
+            section.interGroupSpacing = gap
         } else {
-            let columns = max(2, Int(width / 121))
-            let height = (width - 32 - CGFloat(columns - 1) * 10) / CGFloat(columns) * 1.5
+            let columns = Int(max(2, ph_grid_cols()))
+            let height = (width - 2 * margin - CGFloat(columns - 1) * gap) / CGFloat(columns) * 1.5
             let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1 / CGFloat(columns)),
                                                                 heightDimension: .fractionalHeight(1)))
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1),
                                                                               heightDimension: .absolute(max(60, height))),
                                                             subitem: item, count: columns)
-            group.interItemSpacing = .fixed(10)
+            group.interItemSpacing = .fixed(gap)
             section = NSCollectionLayoutSection(group: group)
-            section.interGroupSpacing = 10
+            section.interGroupSpacing = gap
         }
-        section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 18, trailing: 16)
+        section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: margin, bottom: 36 * unit, trailing: margin)
         section.boundarySupplementaryItems = [
             NSCollectionLayoutBoundarySupplementaryItem(layoutSize: .init(widthDimension: .fractionalWidth(1),
                                                                             heightDimension: .estimated(46)),

@@ -16,6 +16,8 @@
 #include "native_player.h"
 #include "../../ui/palette.h"
 
+int ph_grid_cols(void);
+
 #if defined(__APPLE__)
 #include "native_avatar.h"
 #endif

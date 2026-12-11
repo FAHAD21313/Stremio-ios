@@ -126,6 +126,7 @@ int sb_home_moods(int *choices, size_t capacity, int *selected) {
   return ph_foryou_native_moods(choices, capacity, selected);
 }
 const char *sb_home_mood_title(int mood) { return taste_moment_name(mood); }
+const char *sb_home_mood_icon(int mood) { return taste_moment_icon(mood); }
 void sb_home_pick_mood(int mood) {
   if (!sb_home_active()) return;
   app_touch();
@@ -148,10 +149,11 @@ int sb_home_card(int slot, unsigned revision, int index, SBHomeCard *card,
     .card = { it->name, it->progress, !live && lib_item_watched(it), !live && ph_dl_done_any(it->id),
               !strcmp(it->type, "collection") },
     .live = live ? live_reach(it->id) : 0,
-    .all_channels = live && !strcmp(it->id, LIVE_ALL_ID)
+    .all_channels = live && !strcmp(it->id, LIVE_ALL_ID),
+    .favorite = live && live_pinned(it->id)
   };
   if (live) {
-    snprintf(poster, capacity, "%s", it->poster);
+    snprintf(poster, capacity, "%s", it->logo[0] ? it->logo : it->poster[0] ? it->poster : it->background);
     backdrop[0] = 0;
   } else {
     sb_poster_of(it, poster, capacity);
