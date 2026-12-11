@@ -40,7 +40,7 @@ void sb_cast_discovery_rows(unsigned session, SBPanelEmit emit, void *context) {
                      tv->state == S_ALLOW || tv->state == S_PAIR || tv->state == S_PIN;
     emit(context, &(SBPanelRow){ .kind = SB_PANEL_LINK, .title = tv->name, .detail = detail,
       .symbol = tv->state == S_ON ? "tv.fill" : "tv", .flags = busy ? SB_PANEL_DISABLED : tv->state == S_ON ? SB_PANEL_SELECTED : 0,
-      .key = tv->ip, .argument = indices[i] });
+      .color = tv->state == S_FAIL ? 0xef8f8a : 0, .key = tv->ip, .argument = indices[i] });
   }
 }
 
