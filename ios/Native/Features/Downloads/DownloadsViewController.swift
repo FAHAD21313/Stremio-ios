@@ -1,7 +1,7 @@
 import UIKit
 
 @MainActor
-private final class DownloadsViewController: UIViewController, UICollectionViewDelegate {
+private final class DownloadsViewController: UIViewController, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     private enum Row: Hashable {
         case item(DownloadID)
         case group(DownloadGroup)
@@ -22,11 +22,20 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     private let tip = UIStackView()
     private let empty = ReferenceEmptyState()
     private let room = UIButton(type: .system)
+    private let roomLine = UIStackView()
     private let selectButton = UIButton(type: .system)
     private let selectAll = UIButton(type: .system)
     private let deleteButton = UIButton(type: .system)
     private let artwork = PosterArtwork()
-    private lazy var list = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
+    private lazy var listLayout = makeLayout()
+    private let columnsLayout = DownloadColumnsLayout()
+    private lazy var list = UICollectionView(frame: .zero, collectionViewLayout: listLayout)
+    private lazy var columnSwipe = UIPanGestureRecognizer(target: self, action: #selector(swipeColumn(_:)))
+    private var widthLimit: NSLayoutConstraint?
+    private var cardLengths: [Int] = []
+    private var swipedRow: Row?
+    private weak var swipedCell: DownloadCardCell?
+    private var swipePassedThreshold = false
     private var data: UICollectionViewDiffableDataSource<Section, Row>!
     private var entries: [DownloadID: DownloadEntry] = [:]
     private var order: [DownloadID] = []
@@ -146,12 +155,16 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         list.alwaysBounceVertical = true
         list.delegate = self
         list.allowsFocus = true
+        columnSwipe.delegate = self
+        columnSwipe.isEnabled = false
+        list.addGestureRecognizer(columnSwipe)
+        list.panGestureRecognizer.require(toFail: columnSwipe)
         list.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(hold(_:))))
         setUpDataSource()
 
-        let roomLine = UIStackView(arrangedSubviews: [room])
         roomLine.axis = .vertical
         roomLine.alignment = .center
+        roomLine.addArrangedSubview(room)
         let head = UIStackView(arrangedSubviews: [tools, roomLine, tip])
         head.bringSubviewToFront(tools)
         head.translatesAutoresizingMaskIntoConstraints = false
@@ -168,6 +181,8 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         }
         let listWidth = list.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -16)
         listWidth.priority = .defaultHigh
+        let widthLimit = list.widthAnchor.constraint(lessThanOrEqualToConstant: 850)
+        self.widthLimit = widthLimit
         let footerWidth = footer.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -24)
         footerWidth.priority = .defaultHigh
         let emptyCenter = empty.medallionCenterY.constraint(equalTo: list.centerYAnchor)
@@ -192,7 +207,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             list.topAnchor.constraint(equalTo: chrome.header.bottomAnchor),
             list.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -5),
             list.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            list.widthAnchor.constraint(lessThanOrEqualToConstant: 850), listWidth,
+            widthLimit, listWidth,
             empty.centerXAnchor.constraint(equalTo: list.centerXAnchor),
             emptyCenter,
             empty.widthAnchor.constraint(lessThanOrEqualToConstant: 430), emptyWidth,
@@ -228,6 +243,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         let center = -list.bounds.height * 0.12
         if emptyCenter?.constant != center { emptyCenter?.constant = center }
         selection.layer.cornerRadius = selection.bounds.height / 2
+        updateColumnsLayout()
         updateHeader(scroll: list.contentOffset.y + list.adjustedContentInset.top)
     }
 
@@ -241,6 +257,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         loadViewIfNeeded()
         wide = sb_sidebar_available() != 0
         chrome.showSidebar(wide)
+        updateColumnsLayout()
         chrome.updateDownloadActivity()
         tray.update()
         notice.update()
@@ -266,6 +283,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         let newAccent = sb_panel_accent()
         if accent != newAccent {
             accent = newAccent
+            view.tintColor = NativeStyle.color(newAccent)
             empty.configure(icon: "ph_down", title: panelText("Nothing downloaded yet"),
                             message: panelText("Use Download on a film or an episode: it plays here without a connection."),
                             accent: newAccent, unit: unit)
@@ -340,7 +358,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         let hasRows = !order.isEmpty
         empty.isHidden = hasRows
         tip.isHidden = !hasRows || sb_downloads_tip() == 0
-        room.isHidden = !hasRows || !wide
+        roomLine.isHidden = !hasRows || !wide
         selectButton.isHidden = !hasRows
         selection.isHidden = !selecting
         let text = panelText(selecting ? "Done" : "Select")
@@ -409,8 +427,27 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         return UICollectionViewCompositionalLayout.list(using: config)
     }
 
+    private func updateColumnsLayout() {
+        // The reference uses two columns only when each card has at least 550 layout units.
+        let columns = wide && sb_panel_layout_width() >= 2 * 550 + 2 * 28 + 24
+        columnsLayout.update(unit: unit, contentSizeCategory: traitCollection.preferredContentSizeCategory,
+                             lengths: cardLengths)
+        guard (list.collectionViewLayout === columnsLayout) != columns else { return }
+        swipedCell?.clearSwipe()
+        swipedCell = nil
+        swipedRow = nil
+        columnSwipe.isEnabled = columns
+        widthLimit?.isActive = !columns
+        list.setCollectionViewLayout(columns ? columnsLayout : listLayout, animated: false)
+        if let data {
+            var snapshot = data.snapshot()
+            snapshot.reconfigureItems(snapshot.itemIdentifiers)
+            data.apply(snapshot, animatingDifferences: false)
+        }
+    }
+
     private func setUpDataSource() {
-        let registration = UICollectionView.CellRegistration<ArtworkListCell, Row> {
+        let registration = UICollectionView.CellRegistration<DownloadCardCell, Row> {
             [weak self] cell, _, row in self?.configure(cell, for: row)
         }
         data = UICollectionViewDiffableDataSource<Section, Row>(collectionView: list) { view, path, row in
@@ -421,8 +458,10 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     private func applyRows(changed: Set<Row> = []) {
         let oldIDs = data.snapshot().itemIdentifiers
         var rows: [Row] = []
+        var lengths: [Int] = []
         var shown: Set<DownloadGroup> = []
         for id in order {
+            let start = rows.count
             if let group = entries[id]?.group, let members = groups[group], members.count > 1 {
                 guard shown.insert(group).inserted else { continue }
                 rows.append(.group(group))
@@ -430,6 +469,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             } else {
                 rows.append(.item(id))
             }
+            lengths.append(rows.count - start)
         }
         guard rows != oldIDs || !changed.isEmpty else { return }
         var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
@@ -437,6 +477,9 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         snapshot.appendItems(rows)
         let live = changed.intersection(rows).intersection(oldIDs)
         snapshot.reconfigureItems(Array(live))
+        cardLengths = lengths
+        columnsLayout.update(unit: unit, contentSizeCategory: traitCollection.preferredContentSizeCategory,
+                             lengths: lengths)
         data.apply(snapshot, animatingDifferences: !UIAccessibility.isReduceMotionEnabled)
     }
 
@@ -497,8 +540,59 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             self.remove(self.members(of: row))
             done(true)
         }
-        delete.image = UIImage(systemName: "trash")
+        delete.image = ReferenceAppearance.icon("ph_trash", size: 22) ?? UIImage(systemName: "trash")
         return UISwipeActionsConfiguration(actions: [delete])
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === columnSwipe, !selecting, !deleting else { return false }
+        let speed = columnSwipe.velocity(in: list)
+        let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let trailingSwipe = rtl ? speed.x : -speed.x
+        return trailingSwipe > abs(speed.y) * 1.25
+            && list.indexPathForItem(at: columnSwipe.location(in: list)) != nil
+    }
+
+    @objc private func swipeColumn(_ gesture: UIPanGestureRecognizer) {
+        let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let direction: CGFloat = rtl ? 1 : -1
+        let distance = max(0, gesture.translation(in: list).x * direction)
+        switch gesture.state {
+        case .began:
+            guard let path = list.indexPathForItem(at: gesture.location(in: list)),
+                  let cell = list.cellForItem(at: path) as? DownloadCardCell else { return }
+            sb_panel_activity()
+            swipedRow = data.itemIdentifier(for: path)
+            swipedCell = cell
+            swipePassedThreshold = false
+        case .changed:
+            guard let cell = swipedCell, let path = list.indexPath(for: cell),
+                  data.itemIdentifier(for: path) == swipedRow else { return }
+            let crossed = distance > cell.bounds.width * 0.42
+            if crossed != swipePassedThreshold {
+                swipePassedThreshold = crossed
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
+            cell.revealDelete(distance: distance, rtl: rtl)
+        case .ended, .cancelled, .failed:
+            let row = swipedRow
+            let cell = swipedCell
+            let currentRow = cell.flatMap { list.indexPath(for: $0) }.flatMap { data.itemIdentifier(for: $0) }
+            swipedRow = nil
+            swipedCell = nil
+            let speed = gesture.velocity(in: list).x * direction
+            let delete = gesture.state == .ended && currentRow == row && !selecting
+                && (swipePassedThreshold || speed > 900)
+            if delete, let row {
+                cell?.clearSwipe()
+                remove(members(of: row))
+            } else if UIAccessibility.isReduceMotionEnabled {
+                cell?.clearSwipe()
+            } else {
+                UIView.animate(withDuration: 0.22) { cell?.clearSwipe() }
+            }
+        default: break
+        }
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
@@ -527,13 +621,21 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         guard let id = ids.first, let entry = entries[id] else { return }
         var content = UIListContentConfiguration.subtitleCell()
         let unit = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        let twoColumns = list.collectionViewLayout === columnsLayout
+        let isChild: Bool
+        if case .item = row {
+            isChild = entry.group.flatMap { groups[$0]?.count }.map { $0 > 1 } ?? false
+        } else {
+            isChild = false
+        }
         content.textProperties.font = ReferenceAppearance.font(25 * unit, weight: 700, textStyle: .headline)
-        content.textProperties.numberOfLines = 0
+        content.textProperties.numberOfLines = twoColumns ? (isChild ? 1 : 2) : 0
         content.secondaryTextProperties.font = ReferenceAppearance.font(20 * unit, weight: 600, textStyle: .footnote)
         content.secondaryTextProperties.color = .secondaryLabel
-        content.secondaryTextProperties.numberOfLines = 0
-        content.imageProperties.maximumSize = CGSize(width: 48, height: 68)
-        content.imageProperties.cornerRadius = 6
+        content.secondaryTextProperties.numberOfLines = twoColumns ? (isChild ? 2 : 4) : 0
+        let posterSize = CGSize(width: 120 * unit, height: 180 * unit)
+        content.imageProperties.maximumSize = posterSize
+        content.imageProperties.cornerRadius = 14 * unit
         var poster = ""
         var subtitle: [String] = []
         var controls: [UIView] = []
@@ -574,7 +676,6 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
                 self?.toggle(group)
             })
         case .item:
-            let isChild = entry.group.flatMap { groups[$0]?.count }.map { $0 > 1 } ?? false
             let showEpisode = isChild && !entry.collection && !entry.episode.isEmpty
             content.text = showEpisode ? entry.episode : entry.name
             if !showEpisode && !entry.episode.isEmpty { subtitle.append(entry.episode) }
@@ -603,10 +704,10 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         }
         let transfer = progress.summary
         if !transfer.isEmpty { subtitle.append(transfer.joined(separator: " · ")) }
-        content.secondaryText = subtitle.joined(separator: "\n")
+        content.secondaryText = subtitle.joined(separator: isChild && twoColumns ? " · " : "\n")
         if !poster.isEmpty {
             content.image = UIImage(systemName: "film")
-            content.imageProperties.reservedLayoutSize = CGSize(width: 48, height: 68)
+            content.imageProperties.reservedLayoutSize = posterSize
         }
         var background = UIBackgroundConfiguration.clear()
         background.cornerRadius = 22 * unit
@@ -630,12 +731,20 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             accessories.append(.customView(configuration: .init(customView: stack, placement: .trailing())))
         }
         cell.accessories = accessories
-        if !selecting, case .item = row {
-            let action = UIAccessibilityCustomAction(name: panelText("Details")) { [weak self] _ in
-                self?.showDetails(id)
-                return self != nil
+        if !selecting {
+            var actions: [UIAccessibilityCustomAction] = []
+            if case .item = row {
+                actions.append(UIAccessibilityCustomAction(name: panelText("Details")) { [weak self] _ in
+                    self?.showDetails(id)
+                    return self != nil
+                })
             }
-            cell.accessibilityCustomActions = [action]
+            actions.append(UIAccessibilityCustomAction(name: panelText("Delete")) { [weak self] _ in
+                guard let self, !self.deleting else { return false }
+                self.remove(self.members(of: row))
+                return true
+            })
+            cell.accessibilityCustomActions = actions
         } else {
             cell.accessibilityCustomActions = nil
         }
@@ -674,14 +783,11 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         let metadata = [entry.episode, entry.status, entry.total > 0 ? DownloadProgress.bytes(entry.total) : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         let details = DownloadDetailsViewController(title: entry.name, metadata: metadata, lines: lines.map(String.init),
-                                                    file: panelString(file), playOnTV: entry.finished ? { [weak self] in
+                                                    file: panelString(file), accent: sb_panel_accent(),
+                                                    playOnTV: entry.finished ? { [weak self] in
             self?.dismiss(animated: true) { [weak self] in self?.perform(id, action: Int32(SB_DL_CAST)) }
         } : nil)
-        let navigation = UINavigationController(rootViewController: details)
-        navigation.modalPresentationStyle = .pageSheet
-        navigation.sheetPresentationController?.detents = [.medium(), .large()]
-        navigation.sheetPresentationController?.prefersGrabberVisible = true
-        present(navigation, animated: true)
+        present(details, animated: true)
     }
 }
 
