@@ -119,6 +119,13 @@ final class TitleHeaderView: UIView {
 
     required init?(coder: NSCoder) { nil }
 
+    var navigationArtwork: UIImage? { logo.image }
+
+    func titleCenter(in view: UIView) -> CGFloat {
+        let element: UIView = logo.isHidden ? title : logo
+        return element.convert(CGPoint(x: element.bounds.midX, y: element.bounds.midY), to: view).y
+    }
+
     func prepareLayout(width: CGFloat, height: CGFloat, navigationTop: CGFloat) {
         let size = CGSize(width: width, height: height)
         let newUnit = ReferenceAppearance.pointsPerUnit(width: window?.bounds.width ?? width)

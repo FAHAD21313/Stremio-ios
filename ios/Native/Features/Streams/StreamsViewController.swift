@@ -146,15 +146,15 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         let safe = view.safeAreaLayoutGuide
         let fitWidth = panel.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -12)
         fitWidth.priority = .defaultHigh
-        let top = panel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 16)
-        let bottom = panel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8)
-        headerTop = top
-        panelBottom = bottom
+        let topConstraint = panel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 16)
+        let bottomConstraint = panel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8)
+        headerTop = topConstraint
+        panelBottom = bottomConstraint
         NSLayoutConstraint.activate([
             shade.leadingAnchor.constraint(equalTo: view.leadingAnchor), shade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             shade.topAnchor.constraint(equalTo: view.topAnchor), shade.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             panel.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            top, bottom,
+            topConstraint, bottomConstraint,
             panel.widthAnchor.constraint(lessThanOrEqualToConstant: 740), fitWidth,
             header.topAnchor.constraint(equalTo: panel.topAnchor, constant: 4),
             header.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 12),

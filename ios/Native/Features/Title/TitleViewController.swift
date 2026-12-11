@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 @MainActor
@@ -8,6 +9,9 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
     private let notice = NativePageNotice()
     private let table = UITableView(frame: .zero, style: .insetGrouped)
     private let header = TitleHeaderView(frame: .zero)
+    private let dock = ReferenceGlass.control()
+    private let dockImage = UIImageView()
+    private let dockName = UILabel()
     private let artwork = PosterArtwork()
     private var state = SBTitleState()
     private var reviews = SBTitleReviews()
@@ -18,6 +22,8 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
     private var restoreOffset: CGFloat?
     private var episodeColumns = 1
     private var backdrop = ""
+    private var reviewLayoutWidth: CGFloat = 0
+    private var dockUnit: CGFloat = 0
 
     private var layoutUnit: CGFloat {
         ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
@@ -36,6 +42,8 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         table.dataSource = self
         table.allowsFocus = true
         table.register(TitleRowCell.self, forCellReuseIdentifier: "title-row")
+        table.register(TitleRatingsCell.self, forCellReuseIdentifier: "title-ratings")
+        table.register(TitleReviewShelfCell.self, forCellReuseIdentifier: "title-reviews")
         table.register(TitleShelfCell.self, forCellReuseIdentifier: "title-shelf")
         table.register(TitleEpisodeBandCell.self, forCellReuseIdentifier: "title-episodes")
         header.layoutChanged = { [weak self] in self?.fitHeader() }
@@ -43,13 +51,27 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         let footer = UIStackView(arrangedSubviews: [tray, chrome.tabs])
         footer.axis = .vertical
         footer.spacing = 5
-        for child in [chrome.header, table, footer, notice] {
+        for child in [table, chrome.header, dock, footer, notice] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
+        dock.alpha = 0
+        dock.accessibilityElementsHidden = true
+        dockImage.isHidden = true
+        dockImage.contentMode = .scaleAspectFit
+        dockName.textColor = ReferenceAppearance.text
+        dockName.textAlignment = .center
+        dockName.lineBreakMode = .byTruncatingTail
+        let dockContents = UIStackView(arrangedSubviews: [dockImage, dockName])
+        dockContents.translatesAutoresizingMaskIntoConstraints = false
+        dock.addSubview(dockContents)
         let safe = view.safeAreaLayoutGuide
         let footerWidth = footer.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -24)
         footerWidth.priority = .defaultHigh
+        let imageHeight = dockImage.heightAnchor.constraint(equalToConstant: 36)
+        let imageWidth = dockImage.widthAnchor.constraint(equalToConstant: 136)
+        imageHeight.priority = .required - 1
+        imageWidth.priority = .required - 1
         NSLayoutConstraint.activate([
             chrome.header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
             chrome.header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
@@ -58,6 +80,14 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
             table.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -4),
             table.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             table.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            dock.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            dock.topAnchor.constraint(equalTo: chrome.header.bottomAnchor, constant: 6),
+            dock.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, multiplier: 0.72),
+            dockContents.leadingAnchor.constraint(equalTo: dock.leadingAnchor, constant: 14),
+            dockContents.trailingAnchor.constraint(equalTo: dock.trailingAnchor, constant: -14),
+            dockContents.topAnchor.constraint(equalTo: dock.topAnchor, constant: 4),
+            dockContents.bottomAnchor.constraint(equalTo: dock.bottomAnchor, constant: -4),
+            imageHeight, imageWidth,
             footer.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4),
             footer.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             footer.widthAnchor.constraint(lessThanOrEqualToConstant: 610), footerWidth,
@@ -71,7 +101,15 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         fitHeader()
+        updateDock()
         if updateEpisodeColumns() { table.reloadData() }
+        if abs(reviewLayoutWidth - table.bounds.width) > 0.5 {
+            reviewLayoutWidth = table.bounds.width
+            for path in table.indexPathsForVisibleRows ?? [] {
+                if let cell = table.cellForRow(at: path) as? TitleReviewShelfCell { updateReviews(cell) }
+                if let cell = table.cellForRow(at: path) as? TitleRatingsCell { updateRatings(cell) }
+            }
+        }
     }
 
     private func updateEpisodeColumns() -> Bool {
@@ -102,6 +140,26 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         table.tableHeaderView = header
     }
 
+    private func updateDock() {
+        let unit = layoutUnit
+        if abs(dockUnit - unit) > 0.005 {
+            dockUnit = unit
+            dockName.font = ReferenceAppearance.font(33 * unit, weight: 900, textStyle: .headline)
+        }
+        let image = header.navigationArtwork
+        if dockImage.image !== image {
+            dockImage.image = image
+            dockImage.isHidden = image == nil
+            dockName.isHidden = image != nil
+        }
+        let middle = chrome.header.frame.maxY + 26 * unit
+        let distance = header.titleCenter(in: view) - middle
+        let progress = min(1, max(0, 1 - distance / (160 * unit)))
+        let eased = progress * progress * (3 - 2 * progress)
+        let gate = min(1, max(0, table.contentOffset.y / (60 * unit)))
+        dock.alpha = min(gate, max(0, (eased - 0.55) / 0.45))
+    }
+
     func refresh(force: Bool = false) {
         loadViewIfNeeded()
         chrome.showSidebar(sb_sidebar_available() != 0)
@@ -118,7 +176,8 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         let newTitle = state.session != model.session
         let newSeason = state.season != model.season
         let columnsChanged = updateEpisodeColumns()
-        let changed = columnsChanged || sections.isEmpty || newTitle || newSeason || state.episode_count != model.episode_count ||
+        let changed = columnsChanged || sections.isEmpty || newTitle || newSeason || state.imdb != model.imdb ||
+            state.episode_count != model.episode_count ||
             state.cast_count != model.cast_count || reviews.comments != nextReviews.comments ||
             reviews.sources != nextReviews.sources || reviews.revision != nextReviews.revision || reviews.pending != nextReviews.pending ||
             reviews.has_distribution != nextReviews.has_distribution
@@ -144,8 +203,10 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
             ready: state.ready != 0, best: state.best != 0, trailer: state.trailer != 0, inLibrary: state.in_library != 0,
             watched: state.watched != 0, showMark: state.show_mark != 0, marked: state.marked != 0, progress: state.progress
         )
+        if dockName.text != content.title { dockName.text = content.title }
         header.show(content, newTitle: newTitle, artwork: artwork) { [weak self] command in self?.action(command) }
         fitHeader()
+        updateDock()
         if changed {
             sections = []
             if state.cast_count > 0 { sections.append(.cast) }
@@ -187,8 +248,8 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         switch sections[position] {
         case .cast: return 1
         case .episodes: return 1 + (Int(state.episode_count) + episodeColumns - 1) / episodeColumns
-        case .scores: return 1 + Int(reviews.sources) + (reviews.has_distribution != 0 ? 1 : 0)
-        case .comments: return Int(reviews.comments) + (state.imdb != 0 ? 1 : 0)
+        case .scores: return 1
+        case .comments: return (reviews.comments > 0 ? 1 : 0) + (state.imdb != 0 ? 1 : 0)
         }
     }
 
@@ -197,7 +258,7 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         case .cast: return panelText("Cast")
         case .episodes: return panelText("Episodes")
         case .scores: return panelText("Ratings and reviews")
-        case .comments: return reviews.comments > 0 ? panelText("Reviews") : nil
+        case .comments: return reviews.comments > 0 ? panelText("What people say") : nil
         }
     }
 
@@ -212,8 +273,10 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
             let count = CGFloat(episodeColumns)
             let width = max(1, (tableView.bounds.width - 72 - (count - 1) * 24 * unit) / count)
             return width * 9 / 16 + 220 * unit
-        case .scores, .comments:
-            return 78
+        case .scores:
+            return 245 * unit
+        case .comments:
+            return reviews.comments > 0 && path.row == 0 ? 370 * unit : 52
         }
     }
 
@@ -274,50 +337,55 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
                      accent: accent)
     }
 
-    private func populateReview(_ cell: TitleRowCell, path: IndexPath) {
-        var title = "", detail = "", symbol = ""
-        switch sections[path.section] {
-        case .cast, .episodes: return
-        case .scores:
-            if path.row == 0 {
-                title = reviews.score > 0
-                    ? "\(Double(reviews.score).formatted(.number.precision(.fractionLength(1)))) / 10"
-                    : panelText(reviews.pending > 0 ? "Loading…" : "No reviews for this title")
-                detail = panelString(reviews.source)
-                if reviews.votes > 0 {
-                    detail = panelText("{n} votes on {src}").replacingOccurrences(of: "{n}", with: reviews.votes.formatted())
-                        .replacingOccurrences(of: "{src}", with: detail)
-                }
-                symbol = "star"
-            } else if path.row <= reviews.sources {
-                var source = SBTitleReviewSource()
-                if sb_title_review_source(state.session, reviews.revision, Int32(path.row - 1), &source) != 0 {
-                    title = panelString(source.source)
-                    detail = panelString(source.value)
-                }
+    private var wideReviews: Bool {
+        sb_sidebar_available() != 0 && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+    }
+
+    private func updateRatings(_ cell: TitleRatingsCell) {
+        var distribution = reviews.distribution
+        let values: [Int32] = reviews.has_distribution == 0 ? [] : withUnsafeBytes(of: &distribution) { buffer in
+            Array(buffer.bindMemory(to: Int32.self))
+        }
+        let sources = (0..<reviews.sources).compactMap { index -> TitleRatingsCell.Source? in
+            var source = SBTitleReviewSource()
+            guard sb_title_review_source(state.session, reviews.revision, index, &source) != 0 else { return nil }
+            return .init(name: panelString(source.source), value: panelString(source.value))
+        }
+        cell.render(.init(score: reviews.score, source: panelString(reviews.source), votes: reviews.votes,
+                          distribution: values, sources: sources, pending: reviews.pending > 0,
+                          accent: sb_panel_accent()), wide: wideReviews, unit: layoutUnit)
+    }
+
+    private func updateReviews(_ cell: TitleReviewShelfCell) {
+        let session = state.session
+        let revision = reviews.revision
+        let comments = (0..<Int(reviews.comments)).compactMap { index in
+            readComment(index).map { presentation($0) }
+        }
+        cell.render(comments, session: session, wide: wideReviews, unit: layoutUnit, accent: sb_panel_accent()) { [weak self, weak cell] index in
+            guard let self, self.state.session == session, self.reviews.revision == revision,
+                  let comment = self.readComment(index) else { return }
+            let key = self.commentKey(comment)
+            if comment.spoiler != 0 && self.revealed.insert(key).inserted {
+                if let cell { self.updateReviews(cell) }
             } else {
-                title = panelText("Votes")
-                var distribution = reviews.distribution
-                detail = withUnsafeBytes(of: &distribution) { bytes in
-                    bytes.bindMemory(to: Int32.self).enumerated().map { value in
-                        "\(value.offset + 1)  \(String(repeating: "▉", count: Int(max(0, min(10, value.element / max(1, reviews.votes / 20))))))  \(value.element.formatted())"
-                    }.joined(separator: "\n")
-                }
-            }
-        case .comments:
-            if path.row == reviews.comments {
-                title = panelText("Read the reviews on IMDb")
-                symbol = "arrow.up.right.square"
-            } else if let comment = readComment(path.row) {
-                title = panelString(comment.author)
-                let hidden = comment.spoiler != 0 && !revealed.contains(commentKey(comment))
-                detail = [panelString(comment.source), comment.score > 0 ? "\(comment.score) / 10" : "",
-                          hidden ? panelText("Spoiler: tap to read") : panelString(comment.body)]
-                    .filter { !$0.isEmpty }.joined(separator: "\n")
-                symbol = hidden ? "eye.slash" : "text.bubble"
+                self.openReview(self.presentation(comment))
             }
         }
-        cell.render(title: title, detail: detail, symbol: symbol, unit: layoutUnit)
+    }
+
+    private func presentation(_ comment: SBTitleComment) -> TitleReviewShelfCell.Comment {
+        .init(author: panelString(comment.author), source: panelString(comment.source),
+              text: panelString(comment.body), date: reviewAge(comment.days), score: comment.score,
+              hidden: comment.spoiler != 0 && !revealed.contains(commentKey(comment)))
+    }
+
+    private func reviewAge(_ days: Int32) -> String {
+        if days < 0 { return "" }
+        if days == 0 { return panelText("today") }
+        if days >= 365 { return panelCountedText("{n} y ago", ("n", Int(days / 365))) }
+        if days >= 30 { return panelCountedText("{n} mo ago", ("n", Int(days / 30))) }
+        return panelCountedText("{n} d ago", ("n", Int(days)))
     }
 
     private func readComment(_ index: Int) -> SBTitleComment? {
@@ -329,6 +397,17 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         [panelString(comment.source), panelString(comment.author), panelString(comment.body)].joined(separator: "|")
     }
 
+    private func openReview(_ comment: TitleReviewShelfCell.Comment) {
+        guard presentedViewController == nil else { return }
+        let reader = TitleReviewReader(comment: comment) { [weak self] in self?.dismiss(animated: true) }
+        let host = UIHostingController(rootView: reader)
+        host.modalPresentationStyle = .overFullScreen
+        host.modalTransitionStyle = .crossDissolve
+        host.view.backgroundColor = .clear
+        host.view.accessibilityViewIsModal = true
+        present(host, animated: true)
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
         let cell: UITableViewCell
         switch sections[path.section] {
@@ -336,10 +415,19 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
             cell = tableView.dequeueReusableCell(withIdentifier: "title-shelf", for: path)
         case .episodes:
             cell = tableView.dequeueReusableCell(withIdentifier: path.row == 0 ? "title-shelf" : "title-episodes", for: path)
-        case .scores, .comments:
-            let review = tableView.dequeueReusableCell(withIdentifier: "title-row", for: path) as! TitleRowCell
-            populateReview(review, path: path)
-            return review
+        case .scores:
+            let ratings = tableView.dequeueReusableCell(withIdentifier: "title-ratings", for: path) as! TitleRatingsCell
+            updateRatings(ratings)
+            return ratings
+        case .comments:
+            if reviews.comments > 0 && path.row == 0 {
+                let shelf = tableView.dequeueReusableCell(withIdentifier: "title-reviews", for: path) as! TitleReviewShelfCell
+                updateReviews(shelf)
+                return shelf
+            }
+            let link = tableView.dequeueReusableCell(withIdentifier: "title-row", for: path) as! TitleRowCell
+            link.render(title: panelText("Read the reviews on IMDb"), detail: "", symbol: "arrow.up.right.square", unit: layoutUnit)
+            return link
         }
         updateMedia(cell, at: path)
         return cell
@@ -350,23 +438,15 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         switch sections[path.section] {
         case .cast, .episodes, .scores: break
         case .comments:
-            if path.row == reviews.comments { action(SB_TITLE_IMDB); return }
-            guard let comment = readComment(path.row) else { return }
-            let key = commentKey(comment)
-            if comment.spoiler != 0 && revealed.insert(key).inserted {
-                tableView.reloadRows(at: [path], with: .none)
-                return
-            }
-            let body = [panelString(comment.source), panelString(comment.body)].joined(separator: "\n\n")
-            let reader = UIAlertController(title: panelString(comment.author), message: body, preferredStyle: .alert)
-            reader.addAction(UIAlertAction(title: panelText("Close"), style: .cancel))
-            present(reader, animated: true)
+            let linkRow = reviews.comments > 0 ? 1 : 0
+            if state.imdb != 0 && path.row == linkRow { action(SB_TITLE_IMDB) }
         }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { sb_panel_activity() }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if restoreOffset == nil { sb_title_set_scroll(state.session, Float(scrollView.contentOffset.y)) }
+        updateDock()
     }
 }
 
