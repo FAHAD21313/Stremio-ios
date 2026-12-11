@@ -21,7 +21,7 @@ struct CastDiscoveryView: View {
             }
             if state.mode < 0 {
                 Button(panelText("Add a TV by its address")) { model.action(SB_CAST_ADD_ADDRESS) }
-                    .font(castFont(22 * unit, weight: 600, textStyle: .subheadline))
+                    .font(ReferenceAppearance.swiftFont(22 * unit, weight: 600, textStyle: .subheadline))
                     .foregroundStyle(.white.opacity(0.62))
                     .frame(minHeight: 44)
                     .buttonStyle(.plain)
@@ -48,10 +48,10 @@ struct CastDiscoveryView: View {
                             .frame(width: 52 * unit, height: 52 * unit)
                             .background(.white.opacity(connected ? 0.92 : 0.075), in: Circle())
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(device.title).font(castFont(26 * unit, weight: 700, textStyle: .headline))
+                            Text(device.title).font(ReferenceAppearance.swiftFont(26 * unit, weight: 700, textStyle: .headline))
                             if !device.detail.isEmpty {
                                 Text(device.detail)
-                                    .font(castFont(19 * unit, weight: 600, textStyle: .caption1))
+                                    .font(ReferenceAppearance.swiftFont(19 * unit, weight: 600, textStyle: .caption1))
                                     .foregroundStyle(.white.opacity(0.51))
                             }
                         }
@@ -70,7 +70,7 @@ struct CastDiscoveryView: View {
                 }
                 if connected {
                     Button(panelText("Disconnect")) { model.action(SB_CAST_DISCONNECT) }
-                        .font(castFont(20 * unit, weight: 700, textStyle: .caption1))
+                        .font(ReferenceAppearance.swiftFont(20 * unit, weight: 700, textStyle: .caption1))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
                         .background(.white.opacity(0.07), in: Capsule())
@@ -92,7 +92,7 @@ struct CastDiscoveryView: View {
             [1, 2, 3, 4, 5, 6, 7, 8, 9, address ? -4 : nil, 0, -1]
         return VStack(spacing: 10 * unit) {
             Text(panelText(address ? "The TV’s address" : pin ? "Enter the PIN shown on the TV" : "Enter the code shown on the TV"))
-                .font(castFont(28 * unit, weight: 700, textStyle: .headline))
+                .font(ReferenceAppearance.swiftFont(28 * unit, weight: 700, textStyle: .headline))
                 .multilineTextAlignment(.center)
             if address {
                 Text(panelText("On the TV: Settings, Network, Wi-Fi, Advanced")).foregroundStyle(.secondary)
@@ -136,7 +136,7 @@ struct CastDiscoveryView: View {
         if single {
             let shape = RoundedRectangle(cornerRadius: 26 * unit)
             Text(state.code.isEmpty ? " " : state.code)
-                .font(castFont(46 * unit, weight: 800, textStyle: .title2).monospacedDigit())
+                .font(ReferenceAppearance.swiftFont(46 * unit, weight: 800, textStyle: .title2).monospacedDigit())
                 .frame(maxWidth: .infinity, minHeight: 108 * unit)
                 .background(.white.opacity(0.05), in: shape)
                 .overlay { shape.strokeBorder(accent.opacity(0.7), lineWidth: 1) }
@@ -148,7 +148,7 @@ struct CastDiscoveryView: View {
                     let focused = index <= characters.count
                     let shape = RoundedRectangle(cornerRadius: 20 * unit)
                     Text(filled ? String(characters[index]) : " ")
-                        .font(castFont(46 * unit, weight: 800, textStyle: .title2).monospacedDigit())
+                        .font(ReferenceAppearance.swiftFont(46 * unit, weight: 800, textStyle: .title2).monospacedDigit())
                         .frame(maxWidth: 92 * unit, minHeight: 108 * unit)
                         .background(.white.opacity(filled ? 0.09 : 0.04), in: shape)
                         .overlay { shape.strokeBorder(focused ? accent.opacity(0.8) : .white.opacity(0.1),
@@ -165,7 +165,7 @@ struct CastDiscoveryView: View {
         return Button { model.action(SB_CAST_DIGIT, Int32(digit)) } label: {
             Group {
                 if digit == -1 { castIcon("ph_back", fallback: "delete.backward", size: 44 * unit) }
-                else { Text(text).font(castFont(38 * unit, weight: 700, textStyle: .title2)) }
+                else { Text(text).font(ReferenceAppearance.swiftFont(38 * unit, weight: 700, textStyle: .title2)) }
             }
             .frame(maxWidth: .infinity, minHeight: max(44, 86 * unit))
             .background(.white.opacity(0.055), in: Capsule())
@@ -177,7 +177,7 @@ struct CastDiscoveryView: View {
     private func keypadAction(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(panelText(name))
-                .font(castFont(25 * unit, weight: 700, textStyle: .headline))
+                .font(ReferenceAppearance.swiftFont(25 * unit, weight: 700, textStyle: .headline))
                 .foregroundStyle(selected ? .black : .white)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(.white.opacity(selected ? 0.92 : 0.07), in: Capsule())

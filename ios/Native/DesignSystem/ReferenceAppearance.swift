@@ -35,6 +35,16 @@ enum ReferenceAppearance {
         return scaled
     }
 
+    static func swiftFont(_ size: CGFloat, weight: Int, textStyle: UIFont.TextStyle) -> Font {
+        let font = font(size, weight: weight, textStyle: textStyle)
+        var attributes: [String: Any] = [kCTFontNameAttribute as String: font.fontName]
+        if let variation = font.fontDescriptor.object(forKey: .init(rawValue: kCTFontVariationAttribute as String)) {
+            attributes[kCTFontVariationAttribute as String] = variation
+        }
+        let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
+        return Font(CTFontCreateWithFontDescriptor(descriptor, font.pointSize, nil))
+    }
+
     static func icon(_ name: String, size: CGFloat, mirrored: Bool = false) -> UIImage? {
         let points = max(1, (size * 4).rounded() / 4)
         let key = "\(name)/\(points)/\(mirrored)" as NSString

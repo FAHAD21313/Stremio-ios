@@ -116,7 +116,8 @@ int sb_native_qr_over(const void *screen) { return sb_native_qr_active() && unde
 SBNativeQR sb_native_qr_state(void) {
   if (!sb_native_qr_active()) return (SBNativeQR){0};
   return (SBNativeQR){ .title = Q.done ? Q.doneTitle : Q.title, .message = Q.done ? Q.doneSub : Q.sub,
-    .url = Q.url, .shown = Q.shown, .session = qr_session, .active = 1, .done = Q.done, .code = Q.o.code };
+    .url = Q.url, .shown = Q.shown, .badge = Q.o.badge, .session = qr_session, .badge_color = Q.o.badgeBg,
+    .active = 1, .done = Q.done, .code = Q.o.code, .closing = Q.closing };
 }
 void sb_native_qr_close(unsigned session) { if (sb_native_qr_active() && session == qr_session) qrcard_close(); }
 #endif

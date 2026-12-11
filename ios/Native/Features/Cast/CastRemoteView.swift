@@ -44,7 +44,7 @@ struct CastRemoteView: View {
         return VStack(spacing: 12) {
             castIcon("ph_cast_on", fallback: "airplay.video", size: 60 * unit)
             Text(state.receiver)
-                .font(castFont(34 * unit, weight: 800, textStyle: .title2))
+                .font(ReferenceAppearance.swiftFont(34 * unit, weight: 800, textStyle: .title2))
                 .multilineTextAlignment(.center)
         }
         .padding(20)
@@ -125,7 +125,7 @@ struct CastRemoteView: View {
                         NativeThumbnail(url: state.logo, artwork: model.artwork, width: 162, height: 34, fill: false)
                             .accessibilityLabel(state.title)
                     } else {
-                        Text(state.title).font(castFont(34 * unit, weight: 800, textStyle: .title2)).lineLimit(2)
+                        Text(state.title).font(ReferenceAppearance.swiftFont(34 * unit, weight: 800, textStyle: .title2)).lineLimit(2)
                     }
                     Spacer()
                     streamInformation

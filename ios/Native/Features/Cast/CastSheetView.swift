@@ -1,4 +1,3 @@
-import CoreText
 import SwiftUI
 import UIKit
 
@@ -187,7 +186,7 @@ private struct CastSheetView: View {
     private func discoveryHeader(unit: CGFloat) -> some View {
         HStack {
             Text(panelText("Cast to TV"))
-                .font(castFont(34 * unit, weight: 800, textStyle: .title2))
+                .font(ReferenceAppearance.swiftFont(34 * unit, weight: 800, textStyle: .title2))
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if model.discovery.mode < 0 {
@@ -213,7 +212,7 @@ private struct CastSheetView: View {
                 castIcon("ph_cast_on", fallback: "airplay.video", size: 32 * unit)
                     .foregroundStyle(accent)
                 Text(model.remote.receiver)
-                    .font(castFont(23 * unit, weight: 700, textStyle: .headline))
+                    .font(ReferenceAppearance.swiftFont(23 * unit, weight: 700, textStyle: .headline))
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -222,7 +221,7 @@ private struct CastSheetView: View {
             .background(accent.opacity(0.18), in: Capsule())
             Spacer()
             Button(panelText("Disconnect")) { model.action(SB_CAST_DISCONNECT) }
-                .font(castFont(22 * unit, weight: 700, textStyle: .subheadline))
+                .font(ReferenceAppearance.swiftFont(22 * unit, weight: 700, textStyle: .subheadline))
                 .foregroundStyle(.white.opacity(0.7))
                 .frame(minHeight: 44)
                 .buttonStyle(.plain)
@@ -277,17 +276,6 @@ private struct CastScanSymbol: View {
             .animation(.linear(duration: 1.2).repeatForever(autoreverses: false), value: spinning)
             .onAppear { spinning = true }
     }
-}
-
-@MainActor
-func castFont(_ size: CGFloat, weight: Int, textStyle: UIFont.TextStyle) -> Font {
-    let font = ReferenceAppearance.font(size, weight: weight, textStyle: textStyle)
-    var attributes: [String: Any] = [kCTFontNameAttribute as String: font.fontName]
-    if let variation = font.fontDescriptor.object(forKey: .init(rawValue: kCTFontVariationAttribute as String)) {
-        attributes[kCTFontVariationAttribute as String] = variation
-    }
-    let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
-    return Font(CTFontCreateWithFontDescriptor(descriptor, font.pointSize, nil))
 }
 
 @MainActor

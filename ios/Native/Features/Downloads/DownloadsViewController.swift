@@ -19,7 +19,10 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
     private let headingPlate = ReferenceGlass.control()
     private let settings = panelButton("slider.horizontal.3", label: panelText("Downloads")) { sb_downloads_settings() }
     private let topSettings = panelButton("slider.horizontal.3", label: panelText("Downloads")) { sb_downloads_settings() }
-    private let tip = UIStackView()
+    private lazy var tip = DownloadHelpCard { [weak self] in
+        sb_downloads_tip_seen(0)
+        self?.updateControls()
+    }
     private let empty = ReferenceEmptyState()
     private let room = UIButton(type: .system)
     private let roomLine = UIStackView()
@@ -78,23 +81,6 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
             button.configuration?.contentInsets = .zero
         }
         settings.widthAnchor.constraint(equalTo: settings.heightAnchor).isActive = true
-        let gotIt = panelButton("checkmark", label: panelText("Got it")) { [weak self] in
-            sb_downloads_tip_seen(0)
-            self?.updateControls()
-        }
-        gotIt.setTitle(panelText("Got it"), for: .normal)
-        let tipText = UILabel()
-        tipText.text = [panelText("Swipe left to delete"), panelText("Hold one to see its stream")].joined(separator: "\n")
-        tipText.numberOfLines = 0
-        tipText.font = .preferredFont(forTextStyle: .footnote)
-        tipText.adjustsFontForContentSizeCategory = true
-        tipText.textColor = .secondaryLabel
-        tip.axis = .horizontal
-        tip.alignment = .center
-        tip.spacing = 10
-        tip.addArrangedSubview(tipText)
-        tip.addArrangedSubview(gotIt)
-
         room.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
         room.titleLabel?.adjustsFontForContentSizeCategory = true
         room.titleLabel?.numberOfLines = 2
@@ -328,6 +314,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
         let translation = CGAffineTransform(translationX: 0, y: -offset)
         tip.transform = translation
         tip.alpha = max(0, 1 - offset / max(1, tip.bounds.height))
+        tip.showsExamples = tip.alpha > 0.08
         room.transform = translation
         if wide {
             let opacity = 1 - min(1, offset / (120 * unit))

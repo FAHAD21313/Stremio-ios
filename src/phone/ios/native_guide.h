@@ -12,9 +12,10 @@ int sb_guide_active(void);
 void sb_guide_action(int action, int step);
 
 typedef struct {
-  const char *title, *message, *url, *shown;
+  const char *title, *message, *url, *shown, *badge;
   unsigned session;
-  int active, done, code;
+  uint32_t badge_color;
+  int active, done, code, closing;
 } SBNativeQR;
 SBNativeQR sb_native_qr_state(void);
 int sb_native_qr_active(void);
