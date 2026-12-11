@@ -36,6 +36,7 @@ private final class PlayerViewController: UIHostingController<PlayerView> {
 private struct PlayerView: View {
     @ObservedObject var model: PlayerModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var previewReadySession: UInt32?
     private var state: PlayerModel.State { model.state }
     private var direction: LayoutDirection { i18n_rtl() != 0 ? .rightToLeft : .leftToRight }
 
@@ -72,9 +73,10 @@ private struct PlayerView: View {
                         .transition(.opacity)
                 }
                 if let time = model.scrubTime {
-                    scrubPreview(time)
-                        .frame(maxHeight: .infinity, alignment: .center)
+                    scrubPreview(time, size: geometry.size)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
                 } else if state.waiting && state.playing && !state.paused {
                     VStack(spacing: 8) {
                         ProgressView()
@@ -96,7 +98,9 @@ private struct PlayerView: View {
                     .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .allowsHitTesting(false)
                 }
-                if state.levelKind != 0 { level }
+                if state.levelKind != 0 {
+                    level(in: geometry.size).transition(.opacity)
+                }
                 if !state.notice.isEmpty {
                     Text(state.notice).font(.callout.weight(.semibold)).multilineTextAlignment(.center)
                         .padding(10).background(.black.opacity(0.85), in: Capsule())
@@ -118,11 +122,16 @@ private struct PlayerView: View {
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state.controls)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state.panel)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.scrubTime != nil)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: state.levelKind != 0)
         }
         .foregroundStyle(.white)
         .environment(\.layoutDirection, direction)
         .preferredColorScheme(.dark)
         .accessibilityAction(.escape) { model.action(SB_PLAYER_BACK) }
+        .onChange(of: model.scrubTime != nil) { active in
+            if !active && state.previewProgress >= 100 { previewReadySession = state.session }
+        }
     }
 
     private func chrome(in size: CGSize) -> some View {
@@ -130,6 +139,7 @@ private struct PlayerView: View {
         return ZStack {
             VStack(spacing: 5) {
                 header(width: size.width, unit: unit)
+                    .opacity(model.scrubTime == nil ? 1 : 0.18)
                 Spacer(minLength: 0)
                 if state.playing { prompts }
                 if state.playing || state.failed { footer(unit: unit, wide: size.width > 640) }
@@ -392,47 +402,128 @@ private struct PlayerView: View {
         }
     }
 
-    private func scrubPreview(_ time: Double) -> some View {
-        VStack(spacing: 5) {
+    private func scrubPreview(_ time: Double, size: CGSize) -> some View {
+        let unit = ReferenceAppearance.pointsPerUnit(width: size.width)
+        let landscape = size.width > size.height
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        let relative: CGFloat = tablet ? (landscape ? 0.36 : 0.56) : (landscape ? 0.34 : 0.64)
+        let width = min(size.width * relative, (tablet ? 940.0 : 680.0) * unit)
+        let center = size.height * (landscape ? 0.40 : 0.36)
+        return ZStack(alignment: .top) {
             if let image = model.previews[0] {
-                HStack(spacing: 4) {
-                    previewImage(model.previews[-1], width: 72)
-                    previewImage(image, width: 152)
-                    previewImage(model.previews[1], width: 72)
-                }
-                .environment(\.layoutDirection, .leftToRight)
-            }
-            Text(playerTime(time)).font(.headline.monospacedDigit())
-            if (0...99).contains(state.previewProgress) {
-                Text(panelCountedText("Previews {n}%", ("n", Int(state.previewProgress))))
-                    .font(.caption)
+                let height = min(width * CGFloat(image.height) / CGFloat(max(1, image.width)), width * 0.62)
+                let neighbor = width * 0.7
+                let gap = 30 * unit
+                Color.black.opacity(0.27).ignoresSafeArea()
+                previewImage(model.previews[-1], width: neighbor, height: height * 0.7, radius: 24 * unit)
+                    .opacity(0.42)
+                    .position(x: size.width / 2 - (width + neighbor) / 2 - gap, y: center)
+                previewImage(model.previews[1], width: neighbor, height: height * 0.7, radius: 24 * unit)
+                    .opacity(0.42)
+                    .position(x: size.width / 2 + (width + neighbor) / 2 + gap, y: center)
+                previewImage(image, width: width, height: height, radius: 30 * unit)
+                    .shadow(color: .black.opacity(0.62), radius: 14 * unit, y: 10 * unit)
+                    .position(x: size.width / 2, y: center)
+                scrubDetails(time, unit: unit, framed: false)
+                    .padding(.top, center + height / 2 + 14 * unit)
+            } else {
+                scrubDetails(time, unit: unit, framed: true)
+                    .position(x: size.width / 2, y: center)
             }
         }
-        .padding(10)
-        .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 12))
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .environment(\.layoutDirection, .leftToRight)
     }
 
-    @ViewBuilder private func previewImage(_ image: CGImage?, width: CGFloat) -> some View {
+    private func scrubDetails(_ time: Double, unit: CGFloat, framed: Bool) -> some View {
+        VStack(spacing: 4 * unit) {
+            Text(playerTime(time))
+                .font(ReferenceAppearance.swiftFont(42 * unit, weight: 800, textStyle: .title2).monospacedDigit())
+            if let origin = model.scrubOrigin, abs(time - origin) >= 1 {
+                Text((time >= origin ? "+" : "−") + playerTime(abs(time - origin)))
+                    .font(ReferenceAppearance.swiftFont(24 * unit, weight: 700, textStyle: .caption1).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.69))
+            }
+            if state.previewProgress >= 0 && previewReadySession != state.session {
+                previewProgress(unit: unit)
+            }
+        }
+        .padding(framed ? 10 : 0)
+        .background {
+            if framed { RoundedRectangle(cornerRadius: 13).fill(.black.opacity(0.8)) }
+        }
+    }
+
+    private func previewProgress(unit: CGFloat) -> some View {
+        let ready = state.previewProgress >= 100
+        let label = ready ? panelText("Previews ready") : panelCountedText("Previews {n}%", ("n", Int(state.previewProgress)))
+        let diameter = 26 * unit
+        return HStack(spacing: 7) {
+            Circle()
+                .strokeBorder(.white.opacity(0.2), lineWidth: 1.5)
+                .overlay {
+                    Circle().trim(from: 0, to: min(1, CGFloat(state.previewProgress) / 100))
+                        .stroke(Color(uiColor: NativeStyle.color(sb_panel_accent())), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: diameter, height: diameter)
+            Text(label).font(ReferenceAppearance.swiftFont(24 * unit, weight: 700, textStyle: .footnote))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.49), in: Capsule())
+        .overlay { Capsule().strokeBorder(.white.opacity(0.13), lineWidth: 0.75) }
+    }
+
+    @ViewBuilder private func previewImage(_ image: CGImage?, width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
         if let image {
             Image(decorative: image, scale: 1)
-                .resizable().aspectRatio(contentMode: .fit)
-                .frame(width: width)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-        } else {
-            Color.clear.frame(width: width, height: 42)
+                .resizable().scaledToFill().frame(width: width, height: height)
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.13), lineWidth: 0.75) }
         }
     }
 
-    private var level: some View {
-        let left = state.levelKind == 2
-        return VStack(spacing: 5) {
-            Image(systemName: left ? "sun.max" : "speaker.wave.2")
-            ProgressView(value: Double(min(1, state.level))).frame(width: 72)
-            Text("\(Int(state.level * 100))%").font(.caption.monospacedDigit())
+    private func level(in size: CGSize) -> some View {
+        let unit = ReferenceAppearance.pointsPerUnit(width: size.width)
+        let brightness = state.levelKind == 2
+        let maximum: Float = brightness ? 1 : 2
+        let value: Float = state.level.isFinite ? min(maximum, max(0, state.level)) : 0
+        let boost = max(0, value - 1)
+        let height = min(size.height * 0.42, 560 * unit)
+        let width = 70 * unit
+        let inset = 8 * unit
+        let track = max(0, height - inset * 2)
+        let color: Color = boost > 0 ? Color(red: 1, green: 0.30, blue: 0.30) : .white
+        let name = brightness ? "sun" : "p_spk"
+        return VStack(spacing: 12 * unit) {
+            Group {
+                if let icon = ReferenceAppearance.icon(name, size: 44 * unit) {
+                    Image(uiImage: icon).renderingMode(.template)
+                } else {
+                    Image(systemName: brightness ? "sun.max" : "speaker.wave.2")
+                }
+            }
+            .foregroundStyle(color)
+            Capsule().fill(.black.opacity(0.56))
+                .overlay(alignment: .bottom) {
+                    ZStack(alignment: .bottom) {
+                        Capsule().fill(.white.opacity(boost > 0 ? 0.47 : 0.93))
+                            .frame(height: track * CGFloat(min(1, value)))
+                        if boost > 0 { Capsule().fill(color).frame(height: track * CGFloat(boost)) }
+                    }
+                    .padding(inset)
+                }
+                .overlay { Capsule().strokeBorder(color.opacity(boost > 0 ? 0.78 : 0.24), lineWidth: 1) }
+                .frame(width: width, height: height)
+            Text("\(Int((value * 100).rounded()))%")
+                .font(ReferenceAppearance.swiftFont(26 * unit, weight: 800, textStyle: .caption1).monospacedDigit())
+                .foregroundStyle(color)
         }
-        .padding(10).background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: left ? .leading : .trailing)
+        .padding(.horizontal, min(size.width * 0.16, 120 * unit))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: brightness ? .leading : .trailing)
+        .environment(\.layoutDirection, .leftToRight)
         .allowsHitTesting(false)
     }
 

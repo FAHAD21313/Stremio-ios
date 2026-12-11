@@ -19,7 +19,13 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
     private let cast = UIButton(type: .system)
     private let addons = UIStackView()
     private let tabs = UIScrollView()
-    private let results = UITableView(frame: .zero, style: .insetGrouped)
+    private let results = UITableView(frame: .zero, style: .plain)
+    private let empty = UILabel()
+    private let placeholders = UIStackView()
+    private var headerTop: NSLayoutConstraint?
+    private var panelBottom: NSLayoutConstraint?
+    private var logoHeight: NSLayoutConstraint?
+    private var unit: CGFloat = 0.57
     private let notice = NativePageNotice()
     private let artwork = PosterArtwork()
     private var artRequest: Operation?
@@ -44,6 +50,11 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         close.configuration?.baseForegroundColor = ReferenceAppearance.text
         cast.setImage(ReferenceAppearance.icon("ph_cast", size: 26) ?? UIImage(systemName: "airplay.video"), for: .normal)
         cast.tintColor = ReferenceAppearance.text
+        cast.backgroundColor = UIColor.white.withAlphaComponent(0.065)
+        cast.layer.borderWidth = 0.75
+        cast.layer.borderColor = UIColor.white.withAlphaComponent(0.115).cgColor
+        cast.layer.cornerRadius = 22
+        cast.heightAnchor.constraint(equalToConstant: 44).isActive = true
         cast.accessibilityLabel = panelText("Cast to TV")
         cast.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         cast.addAction(UIAction { [weak self] _ in
@@ -66,6 +77,7 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         let logoHeight = logo.heightAnchor.constraint(equalToConstant: 58)
         logoHeight.priority = .defaultHigh
         logoHeight.isActive = true
+        self.logoHeight = logoHeight
         logo.isHidden = true
 
         let name = UIStackView(arrangedSubviews: [heading, logo])
@@ -78,12 +90,14 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         let metadata = UIStackView(arrangedSubviews: [episode, watched])
         metadata.alignment = .center
         metadata.spacing = 8
+        episode.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        watched.setContentCompressionResistancePriority(.required, for: .horizontal)
         let statusLine = UIStackView(arrangedSubviews: [spinner, status])
         statusLine.alignment = .center
         statusLine.spacing = 6
         let header = UIStackView(arrangedSubviews: [top, metadata, statusLine, tabs])
         header.axis = .vertical
-        header.spacing = 4
+        header.spacing = 6
         header.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(swipedHeader(_:))))
 
         tabs.showsHorizontalScrollIndicator = false
@@ -101,28 +115,46 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
 
         results.estimatedRowHeight = 110
         results.backgroundColor = .clear
-        results.separatorColor = UIColor.white.withAlphaComponent(0.07)
+        results.separatorStyle = .none
+        results.contentInset.bottom = 10
+        configure(empty, font: .body, color: .secondaryLabel)
+        empty.textAlignment = .natural
+        empty.text = panelText("Nothing from this addon.")
+        empty.isHidden = true
+        placeholders.axis = .vertical
+        placeholders.spacing = 6
+        placeholders.isAccessibilityElement = false
+        for _ in 0..<3 {
+            let card = UIView()
+            card.layer.cornerRadius = 12
+            card.backgroundColor = UIColor.white.withAlphaComponent(0.045)
+            card.heightAnchor.constraint(equalToConstant: 62).isActive = true
+            placeholders.addArrangedSubview(card)
+        }
         results.dataSource = self
         results.delegate = self
         results.allowsFocus = true
-        results.register(UITableViewCell.self, forCellReuseIdentifier: "stream")
+        results.register(StreamCardCell.self, forCellReuseIdentifier: "stream")
         for child in [shade, panel] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
-        for child in [header, results, notice] {
+        for child in [header, results, placeholders, empty, notice] {
             child.translatesAutoresizingMaskIntoConstraints = false
             panel.addSubview(child)
         }
         let safe = view.safeAreaLayoutGuide
         let fitWidth = panel.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -12)
         fitWidth.priority = .defaultHigh
+        let top = panel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 16)
+        let bottom = panel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8)
+        headerTop = top
+        panelBottom = bottom
         NSLayoutConstraint.activate([
             shade.leadingAnchor.constraint(equalTo: view.leadingAnchor), shade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             shade.topAnchor.constraint(equalTo: view.topAnchor), shade.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             panel.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            panel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
-            panel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -6),
+            top, bottom,
             panel.widthAnchor.constraint(lessThanOrEqualToConstant: 740), fitWidth,
             header.topAnchor.constraint(equalTo: panel.topAnchor, constant: 4),
             header.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 12),
@@ -132,11 +164,37 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
             results.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             results.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
             results.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            placeholders.topAnchor.constraint(equalTo: results.topAnchor, constant: 3),
+            placeholders.leadingAnchor.constraint(equalTo: results.leadingAnchor, constant: 12),
+            placeholders.trailingAnchor.constraint(equalTo: results.trailingAnchor, constant: -12),
+            empty.topAnchor.constraint(equalTo: results.topAnchor, constant: 15),
+            empty.leadingAnchor.constraint(equalTo: results.leadingAnchor, constant: 16),
+            empty.trailingAnchor.constraint(equalTo: results.trailingAnchor, constant: -16),
             notice.centerXAnchor.constraint(equalTo: panel.centerXAnchor),
             notice.widthAnchor.constraint(equalTo: panel.widthAnchor, multiplier: 0.8),
             notice.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -8),
             notice.heightAnchor.constraint(greaterThanOrEqualToConstant: 38)
         ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let scale = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        let top = view.bounds.height < 420 ? 9 : max(16, 60 * scale)
+        if headerTop?.constant != top { headerTop?.constant = top }
+        let bottom: CGFloat = view.traitCollection.horizontalSizeClass == .regular ? -14 : -7
+        if panelBottom?.constant != bottom { panelBottom?.constant = bottom }
+        guard abs(unit - scale) > 0.005 else { return }
+        unit = scale
+        applyTypography()
+        addonModels = []
+        updateAddons()
+        results.reloadData()
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        sb_native_sheet_close()
+        return true
     }
 
     override func didReceiveMemoryWarning() {
@@ -154,6 +212,8 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         let next = sb_streams_native_state(&url, 1200)
         let isNew = opened || state.session != next.session
         let moved = state.selected != next.selected
+        let oldSelected = state.selected
+        let refreshControls = isNew || state.watched != next.watched || state.cast != next.cast
         let changedRows = isNew || moved || state.revision != next.revision
         state = next
         if isNew {
@@ -170,10 +230,7 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         let subtitle = lines.filter { !$0.isEmpty }.joined(separator: " · ")
         episode.text = subtitle
         episode.isHidden = subtitle.isEmpty
-        watched.isHidden = state.watched < 0
-        watched.setTitle(panelText(state.watched > 0 ? "Watched" : "Mark as watched"), for: .normal)
-        cast.setImage(UIImage(systemName: state.cast == 3 ? "airplay.video.circle.fill" : "airplay.video"), for: .normal)
-        cast.accessibilityValue = state.cast == 3 ? panelText("Connected") : nil
+        if refreshControls { applyTypography() }
         updateLogo(panelString(url))
         updateAddons()
         if changedRows {
@@ -182,6 +239,16 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
             rows = Array(indices.prefix(Int(count)))
             results.reloadData()
             if isNew || moved { results.setContentOffset(.zero, animated: false) }
+            if moved && !isNew && !UIAccessibility.isReduceMotionEnabled {
+                let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                let sign: CGFloat = (state.selected > oldSelected) != rtl ? 1 : -1
+                results.transform = CGAffineTransform(translationX: sign * 32 * unit, y: 0)
+                results.alpha = 0.42
+                UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { [self] in
+                    results.transform = .identity
+                    results.alpha = 1
+                }
+            }
         }
         if state.done == 0 {
             if !spinner.isAnimating { spinner.startAnimating() }
@@ -193,9 +260,11 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
             }
         } else {
             spinner.stopAnimating()
-            status.text = rows.isEmpty ? panelText("Nothing from this addon.") : nil
+            status.text = nil
         }
         status.isHidden = status.text == nil
+        empty.isHidden = !rows.isEmpty || state.done == 0
+        placeholders.isHidden = !rows.isEmpty || state.done != 0
         if opened { UIAccessibility.post(notification: .screenChanged, argument: heading) }
     }
 
@@ -208,6 +277,27 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
         logo.isHidden = true
         heading.isHidden = false
         panel.transform = .identity
+        results.transform = .identity
+        results.alpha = 1
+    }
+
+    private func applyTypography() {
+        heading.font = ReferenceAppearance.font(46 * unit, weight: 800, textStyle: .title2)
+        episode.font = ReferenceAppearance.font(23 * unit, weight: 600, textStyle: .subheadline)
+        status.font = ReferenceAppearance.font(21 * unit, weight: 600, textStyle: .footnote)
+        logoHeight?.constant = (state.watched >= 0 ? 92.0 : 120.0) * unit
+        watched.isHidden = state.watched < 0
+        if state.watched >= 0 {
+            let marked = state.watched > 0
+            var appearance = ReferenceAppearance.pill(panelText(marked ? "Watched" : "Mark as watched"), unit: unit,
+                icon: ReferenceAppearance.icon(marked ? "ph_check" : "eye", size: 28 * unit))
+            appearance.background.backgroundColor = marked ? NativeStyle.color(sb_panel_accent()) : UIColor.white.withAlphaComponent(0.09)
+            watched.configuration = appearance
+        }
+        let connected = state.cast == 3
+        cast.setImage(ReferenceAppearance.icon(connected ? "ph_cast_on" : "ph_cast", size: 36 * unit), for: .normal)
+        cast.alpha = state.cast == 0 ? 0.5 : 1
+        cast.accessibilityValue = connected ? panelText("Connected") : nil
     }
 
     private func configure(_ label: UILabel, font: UIFont.TextStyle, color: UIColor) {
@@ -279,33 +369,17 @@ private final class StreamsViewController: UIViewController, UITableViewDataSour
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
 
     func tableView(_ tableView: UITableView, cellForRowAt index: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "stream", for: index)
+        let cell = tableView.dequeueReusableCell(withIdentifier: "stream", for: index) as! StreamCardCell
         guard var stream = stream(at: index) else { return cell }
-        var text = cell.defaultContentConfiguration()
-        text.text = withUnsafeBytes(of: &stream.name) { panelString($0.bindMemory(to: CChar.self).baseAddress) }
-        text.textProperties.font = ReferenceAppearance.font(16, weight: 800, textStyle: .headline)
-        text.textProperties.numberOfLines = 0
+        let name = withUnsafeBytes(of: &stream.name) { panelString($0.bindMemory(to: CChar.self).baseAddress) }
         let detail = withUnsafeBytes(of: &stream.title) { panelString($0.bindMemory(to: CChar.self).baseAddress) }
         let stats = withUnsafeBytes(of: &stream.stats) { panelString($0.bindMemory(to: CChar.self).baseAddress) }
-        let tags = [stream.p2p != 0 ? "P2P" : "", stream.best != 0 ? panelText("Best fit") : ""]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
-        text.secondaryText = [tags, detail, stats].filter { !$0.isEmpty }.joined(separator: "\n")
-        text.secondaryTextProperties.numberOfLines = 0
-        text.secondaryTextProperties.font = ReferenceAppearance.font(13, weight: 500, textStyle: .footnote)
-        text.secondaryTextProperties.color = .secondaryLabel
-        cell.contentConfiguration = text
-        var background = UIBackgroundConfiguration.listGroupedCell()
-        background.backgroundColor = UIColor.white.withAlphaComponent(stream.best != 0 ? 0.09 : 0.035)
-        background.strokeColor = UIColor.white.withAlphaComponent(0.08)
-        background.strokeWidth = 0.6
-        cell.backgroundConfiguration = background
         let session = state.session
         let row = stream.row
-        let button = panelButton("arrow.up.right.square", label: externalTitle()) {
+        cell.render(title: name, description: detail, metrics: stats, p2p: stream.p2p != 0,
+                    best: stream.best != 0, accent: sb_panel_accent(), unit: unit, externalTitle: externalTitle()) {
             sb_streams_native_action(session, row, Int32(SB_STREAM_EXTERNAL))
         }
-        button.frame.size = CGSize(width: 44, height: 44)
-        cell.accessoryView = button
         return cell
     }
 

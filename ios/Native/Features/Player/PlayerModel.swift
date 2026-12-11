@@ -80,6 +80,7 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var state = State()
     @Published private(set) var previews: [Int32: CGImage] = [:]
     @Published private(set) var scrubTime: Double?
+    private(set) var scrubOrigin: Double?
     let artwork = PosterArtwork()
     private var refreshAt: TimeInterval = 0
     private var previewAt: TimeInterval = 0
@@ -97,6 +98,7 @@ final class PlayerModel: ObservableObject {
         refreshAt = now + (next.panel != 0 ? 0.25 : controlsVisible || next.loading || next.waiting || next.prompt != 0 ? 0.10 : 0.20)
         if next.panel != 0 { next.panelEpoch = state.panelEpoch &+ 1 }
         if next.session != state.session {
+            scrubOrigin = nil
             scrubTime = nil
             clearPreview()
         }
@@ -130,9 +132,11 @@ final class PlayerModel: ObservableObject {
         let position = min(max(0, time), state.duration)
         sb_player_scrub(state.session, phase, position)
         if phase < 2 {
+            if scrubOrigin == nil { scrubOrigin = state.time }
             scrubTime = position
             updatePreview(position, now: CACurrentMediaTime())
         } else {
+            scrubOrigin = nil
             scrubTime = nil
             clearPreview()
             refresh(force: true)

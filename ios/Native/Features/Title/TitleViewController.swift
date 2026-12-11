@@ -16,6 +16,12 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
     private var refreshAfter: CFTimeInterval = 0
     private var jumpToReviews = false
     private var restoreOffset: CGFloat?
+    private var episodeColumns = 1
+    private var backdrop = ""
+
+    private var layoutUnit: CGFloat {
+        ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -30,6 +36,8 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         table.dataSource = self
         table.allowsFocus = true
         table.register(TitleRowCell.self, forCellReuseIdentifier: "title-row")
+        table.register(TitleShelfCell.self, forCellReuseIdentifier: "title-shelf")
+        table.register(TitleEpisodeBandCell.self, forCellReuseIdentifier: "title-episodes")
         header.layoutChanged = { [weak self] in self?.fitHeader() }
         table.tableHeaderView = header
         let footer = UIStackView(arrangedSubviews: [tray, chrome.tabs])
@@ -63,6 +71,17 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         fitHeader()
+        if updateEpisodeColumns() { table.reloadData() }
+    }
+
+    private func updateEpisodeColumns() -> Bool {
+        let wide = sb_sidebar_available() != 0 && !view.traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let width = sb_panel_layout_width()
+        let available: Float = width.isFinite ? max(0, width - 32) : 0
+        let count = wide ? min(4, max(2, Int(available / 524))) : 1
+        guard episodeColumns != count else { return false }
+        episodeColumns = count
+        return true
     }
 
     override func didReceiveMemoryWarning() {
@@ -98,12 +117,14 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         let nextReviews = sb_title_reviews(model.session)
         let newTitle = state.session != model.session
         let newSeason = state.season != model.season
-        let changed = sections.isEmpty || newTitle || newSeason || state.episode_count != model.episode_count ||
+        let columnsChanged = updateEpisodeColumns()
+        let changed = columnsChanged || sections.isEmpty || newTitle || newSeason || state.episode_count != model.episode_count ||
             state.cast_count != model.cast_count || reviews.comments != nextReviews.comments ||
             reviews.sources != nextReviews.sources || reviews.revision != nextReviews.revision || reviews.pending != nextReviews.pending ||
             reviews.has_distribution != nextReviews.has_distribution
         state = model
         reviews = nextReviews
+        backdrop = panelString(photo)
         if newTitle {
             view.semanticContentAttribute = i18n_rtl() != 0 ? .forceRightToLeft : .forceLeftToRight
             chrome.updateLabels()
@@ -118,7 +139,7 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         let content = TitleHeaderView.Model(
             title: panelString(state.title), summary: panelString(state.description), facts: panelString(state.facts),
             genres: panelString(state.genres), awards: panelString(state.award), country: panelString(state.country),
-            rating: panelString(state.rating), collection: panelString(state.collection), background: panelString(photo),
+            rating: panelString(state.rating), collection: panelString(state.collection), background: backdrop,
             logo: panelString(mark), mark: panelString(state.mark), play: primary,
             ready: state.ready != 0, best: state.best != 0, trailer: state.trailer != 0, inLibrary: state.in_library != 0,
             watched: state.watched != 0, showMark: state.show_mark != 0, marked: state.marked != 0, progress: state.progress
@@ -135,10 +156,7 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
             if newTitle { table.setContentOffset(.zero, animated: false) }
         } else {
             for path in table.indexPathsForVisibleRows ?? [] {
-                guard sections.indices.contains(path.section), let cell = table.cellForRow(at: path) as? TitleRowCell else { continue }
-                if sections[path.section] == .cast || sections[path.section] == .episodes {
-                    populate(cell, path: path)
-                }
+                if let cell = table.cellForRow(at: path) { updateMedia(cell, at: path) }
             }
         }
         if let offset = restoreOffset, state.ready != 0 {
@@ -167,8 +185,8 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection position: Int) -> Int {
         switch sections[position] {
-        case .cast: return Int(state.cast_count)
-        case .episodes: return 1 + Int(state.episode_count)
+        case .cast: return 1
+        case .episodes: return 1 + (Int(state.episode_count) + episodeColumns - 1) / episodeColumns
         case .scores: return 1 + Int(reviews.sources) + (reviews.has_distribution != 0 ? 1 : 0)
         case .comments: return Int(reviews.comments) + (state.imdb != 0 ? 1 : 0)
         }
@@ -183,65 +201,83 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
         }
     }
 
-    private func seasonMenu() -> UIMenu {
-        let session = state.session
-        return UIMenu(children: (0..<state.season_count).compactMap { index -> UIAction? in
-            var number: Int32 = 0
-            guard sb_title_season(session, index, &number) != 0 else { return nil }
-            let title = number == 0 ? panelText("Specials") : panelCountedText("Season {n}", ("n", Int(number)))
-            return UIAction(title: title, state: index == state.season ? .on : .off) { [weak self] _ in
-                guard let self, self.state.session == session else { return }
-                self.action(SB_TITLE_SEASON, index: Int(index))
-                self.refresh(force: true)
-            }
-        })
-    }
-
-    private func populate(_ cell: TitleRowCell, path: IndexPath) {
-        var title = "", detail = "", picture = "", symbol = ""
-        var progress: Float = 0
-        var obscured = false
-        var rowAction: TitleRowCell.Action?
+    func tableView(_ tableView: UITableView, estimatedHeightForRowAt path: IndexPath) -> CGFloat {
+        let unit = layoutUnit
         switch sections[path.section] {
         case .cast:
-            var cast = SBTitleCast()
-            guard sb_title_cast(state.session, Int32(path.row), &cast) != 0 else { return }
-            title = panelString(cast.name)
-            detail = panelString(cast.role)
-            picture = panelString(cast.photo)
-            symbol = "person.crop.circle"
+            return 165 * unit
         case .episodes:
-            if path.row == 0 {
-                var number: Int32 = 0
-                _ = sb_title_season(state.session, state.season, &number)
-                title = number == 0 ? panelText("Specials") : panelCountedText("Season {n}", ("n", Int(number)))
-                if state.best != 0 { detail = panelText("Hold an episode to choose its stream") }
-                rowAction = .init(icon: "chevron.up.chevron.down", label: title, enabled: true, progress: 0,
-                                  menu: seasonMenu(), handler: nil)
-            } else {
-                var episode = SBTitleEpisode()
-                let index = path.row - 1
-                guard sb_title_episode(state.session, state.season, Int32(index), &episode) != 0 else { return }
-                let epName = panelString(episode.name)
-                title = "\(episode.number). \(epName.isEmpty ? panelText("Episode") : epName)"
-                detail = [panelString(episode.date), episode.upcoming != 0 ? panelText("Upcoming") : "",
-                          episode.watched != 0 ? panelText("Watched") : "", panelString(episode.description)]
-                    .filter { !$0.isEmpty }.joined(separator: "\n")
-                picture = panelString(episode.still)
-                obscured = episode.hidden != 0
-                symbol = obscured ? "eye.slash" : "film"
-                progress = episode.resume
-                let complete = episode.download == SB_DL_DONE || episode.download == SB_DL_INPACK
-                let canDownload = episode.download < 0 || episode.download == SB_DL_FAILED || episode.download == SB_DL_NOSTREAM
-                let session = state.session
-                let season = state.season
-                rowAction = .init(icon: complete ? "checkmark.circle.fill" : canDownload ? "arrow.down.to.line" : "arrow.down.circle",
-                                  label: panelText(complete ? "Downloaded" : canDownload ? "Download" : "Downloading"),
-                                  enabled: canDownload, progress: episode.download_progress, menu: nil, handler: { [weak self] in
-                    guard let self, self.state.session == session, self.state.season == season else { return }
-                    self.action(SB_TITLE_EPISODE_DOWNLOAD, index: index)
-                })
+            if path.row == 0 { return state.best != 0 ? 68 : 50 }
+            if episodeColumns == 1 { return 188 * unit }
+            let count = CGFloat(episodeColumns)
+            let width = max(1, (tableView.bounds.width - 72 - (count - 1) * 24 * unit) / count)
+            return width * 9 / 16 + 220 * unit
+        case .scores, .comments:
+            return 78
+        }
+    }
+
+    private func updateMedia(_ cell: UITableViewCell, at path: IndexPath) {
+        guard sections.indices.contains(path.section) else { return }
+        let session = state.session
+        let season = state.season
+        let unit = layoutUnit
+        if let shelf = cell as? TitleShelfCell {
+            let cast = sections[path.section] == .cast
+            let items = cast ? castItems(session: session) : seasonItems(session: session)
+            let hint = !cast && state.best != 0 ? panelText("Hold an episode to choose its stream") : nil
+            shelf.render(items, session: session, portraits: cast, hint: hint, unit: unit, artwork: artwork) { [weak self] index in
+                guard let self, self.state.session == session else { return }
+                self.action(cast ? SB_TITLE_CAST_MEMBER : SB_TITLE_SEASON, index: index)
+                if !cast { self.refresh(force: true) }
             }
+        } else if let band = cell as? TitleEpisodeBandCell {
+            let first = (path.row - 1) * episodeColumns
+            let end = min(first + episodeColumns, Int(state.episode_count))
+            guard first >= 0, first < end else { return }
+            let accent = sb_library_accent()
+            let episodes = (first..<end).compactMap { episodeModel(at: $0, session: session, season: season, accent: accent) }
+            band.render(episodes, columns: episodeColumns, unit: unit, artwork: artwork) { [weak self] command, index in
+                guard let self, self.state.session == session, self.state.season == season else { return }
+                self.action(command, index: index)
+            }
+        }
+    }
+
+    private func castItems(session: UInt32) -> [TitleShelfCell.Item] {
+        (0..<state.cast_count).map { index in
+            var member = SBTitleCast()
+            _ = sb_title_cast(session, index, &member)
+            return .init(title: panelString(member.name), subtitle: panelString(member.role),
+                         image: panelString(member.photo), selected: false)
+        }
+    }
+
+    private func seasonItems(session: UInt32) -> [TitleShelfCell.Item] {
+        (0..<state.season_count).map { index in
+            var number: Int32 = 0
+            _ = sb_title_season(session, index, &number)
+            let name = number == 0 ? panelText("Specials") : panelCountedText("Season {n}", ("n", Int(number)))
+            return .init(title: name, subtitle: "", image: "", selected: index == state.season)
+        }
+    }
+
+    private func episodeModel(at index: Int, session: UInt32, season: Int32, accent: UInt32) -> TitleEpisodeCard.Model? {
+        var episode = SBTitleEpisode()
+        guard sb_title_episode(session, season, Int32(index), &episode) != 0 else { return nil }
+        let name = panelString(episode.name)
+        return .init(index: index, name: "\(episode.number). \(name.isEmpty ? panelText("Episode") : name)",
+                     date: panelString(episode.date), summary: panelString(episode.description),
+                     still: panelString(episode.still), fallback: backdrop, hidden: episode.hidden != 0,
+                     upcoming: episode.upcoming != 0, watched: episode.watched != 0, chooseStream: state.best != 0,
+                     download: episode.download, downloadProgress: episode.download_progress, position: episode.resume,
+                     accent: accent)
+    }
+
+    private func populateReview(_ cell: TitleRowCell, path: IndexPath) {
+        var title = "", detail = "", symbol = ""
+        switch sections[path.section] {
+        case .cast, .episodes: return
         case .scores:
             if path.row == 0 {
                 title = reviews.score > 0
@@ -281,8 +317,7 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
                 symbol = hidden ? "eye.slash" : "text.bubble"
             }
         }
-        cell.setContent(title: title, detail: detail, artworkURL: picture, symbol: symbol, obscured: obscured,
-                        progressValue: progress, action: rowAction, artwork: artwork)
+        cell.render(title: title, detail: detail, symbol: symbol, unit: layoutUnit)
     }
 
     private func readComment(_ index: Int) -> SBTitleComment? {
@@ -295,17 +330,25 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "title-row", for: path)
-        if let cell = cell as? TitleRowCell { populate(cell, path: path) }
+        let cell: UITableViewCell
+        switch sections[path.section] {
+        case .cast:
+            cell = tableView.dequeueReusableCell(withIdentifier: "title-shelf", for: path)
+        case .episodes:
+            cell = tableView.dequeueReusableCell(withIdentifier: path.row == 0 ? "title-shelf" : "title-episodes", for: path)
+        case .scores, .comments:
+            let review = tableView.dequeueReusableCell(withIdentifier: "title-row", for: path) as! TitleRowCell
+            populateReview(review, path: path)
+            return review
+        }
+        updateMedia(cell, at: path)
         return cell
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
         tableView.deselectRow(at: path, animated: true)
         switch sections[path.section] {
-        case .cast: action(SB_TITLE_CAST_MEMBER, index: path.row)
-        case .episodes: if path.row > 0 { action(SB_TITLE_EPISODE, index: path.row - 1) }
-        case .scores: break
+        case .cast, .episodes, .scores: break
         case .comments:
             if path.row == reviews.comments { action(SB_TITLE_IMDB); return }
             guard let comment = readComment(path.row) else { return }
@@ -318,18 +361,6 @@ private final class TitleViewController: UIViewController, UITableViewDataSource
             let reader = UIAlertController(title: panelString(comment.author), message: body, preferredStyle: .alert)
             reader.addAction(UIAlertAction(title: panelText("Close"), style: .cancel))
             present(reader, animated: true)
-        }
-    }
-
-    func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt path: IndexPath,
-                   point: CGPoint) -> UIContextMenuConfiguration? {
-        guard sections[path.section] == .episodes, path.row > 0, state.best != 0 else { return nil }
-        let session = state.session
-        let season = state.season
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
-            UIMenu(children: [UIAction(title: panelText("Choose a stream"), image: UIImage(systemName: "list.bullet")) { _ in
-                sb_title_action(session, season, Int32(path.row - 1), Int32(SB_TITLE_EPISODE_STREAMS))
-            }])
         }
     }
 
