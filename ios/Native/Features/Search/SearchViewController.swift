@@ -1,7 +1,7 @@
 import UIKit
 
 private enum SearchSection: Hashable {
-    case recent, suggestions, catalog(Int32), status
+    case recent, catalog(Int32), status
 }
 
 private struct SearchPoster: Hashable {
@@ -11,10 +11,10 @@ private struct SearchPoster: Hashable {
 }
 
 private enum SearchRow: Hashable {
-    case term(String, Int, Bool)
+    case recent(String, Int)
     case poster(SearchPoster)
     case link(String, String)
-    case information(String, String, String)
+    case waiting
 }
 
 private final class SearchSectionHeader: UICollectionReusableView {
@@ -47,13 +47,37 @@ private final class SearchSectionHeader: UICollectionReusableView {
 }
 
 @MainActor
-private final class SearchViewController: UIViewController, UISearchBarDelegate, UICollectionViewDelegate, UIGestureRecognizerDelegate {
+private final class SearchViewController: UIViewController, UITextFieldDelegate, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     private lazy var chrome = NativePageChrome(onBack: { [weak self] in self?.back() }, onTab: { [weak self] tab in
         if tab != 3 { self?.field.resignFirstResponder() }
         sb_panel_navigate(Int32(SB_NAV_TAB), tab)
     })
-    private let field = UISearchBar()
-    private lazy var close = panelButton("chevron.backward", label: panelText("Back")) { [weak self] in self?.back() }
+    private let field = UITextField()
+    private let searchIcon = UIImageView()
+    private let titleLabel = UILabel()
+    private let suggestions = SearchSuggestionsView()
+    private let empty = ReferenceEmptyState()
+    private let quietEmpty = UILabel()
+    private let quietIcon = UIImageView()
+    private var suggestionsHeight: NSLayoutConstraint?
+    private var inputHeight: NSLayoutConstraint?
+    private var inputMaximum: NSLayoutConstraint?
+    private var unit: CGFloat = 0.57
+    private var renderWide = false
+    private var accent: UInt32 = 0
+    private var linkActive = false
+    private lazy var clear = panelButton("xmark", label: panelText("Clear")) { [weak self] in self?.clearQuery() }
+    private lazy var linkButton = panelButton("link", label: panelText("Paste a link")) { [weak self] in
+        guard let self else { return }
+        self.view.endEditing(true)
+        sb_search_paste(UIPasteboard.general.string)
+        self.refresh()
+    }
+    private lazy var close: UIButton = {
+        let control = UIButton(configuration: .plain(), primaryAction: UIAction { [weak self] _ in self?.back() })
+        control.accessibilityLabel = panelText("Back")
+        return control
+    }()
     private var placement: [NSLayoutConstraint] = []
     private var compact: [NSLayoutConstraint] = []
     private var wide = false
@@ -81,38 +105,62 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         chrome.select(3)
         chrome.title.isHidden = true
         chrome.tabs.isHidden = true
-        field.searchBarStyle = .minimal
         field.delegate = self
         field.returnKeyType = .search
         field.autocapitalizationType = .none
-        field.searchTextField.clearButtonMode = .always
-        field.searchTextField.accessibilityLabel = panelText("Search")
-        field.setImage(ReferenceAppearance.icon("ph_search", size: 22), for: .search, state: .normal)
-        field.setImage(ReferenceAppearance.icon("ph_x", size: 21), for: .clear, state: .normal)
-        field.searchTextField.font = ReferenceAppearance.font(16, weight: 500, textStyle: .body)
-        field.searchTextField.backgroundColor = NativeStyle.color(0x221f2c)
-        field.searchTextField.layer.cornerRadius = 20
-        field.searchTextField.layer.borderColor = UIColor.white.withAlphaComponent(0.13).cgColor
-        field.searchTextField.layer.borderWidth = 0.75
-        field.searchTextField.clipsToBounds = true
-
-        let linkButton = panelButton("link", label: panelText("Paste a link")) { [weak self] in
-            guard let self else { return }
-            self.view.endEditing(true)
-            sb_search_paste(UIPasteboard.general.string)
-            self.refresh()
-        }
-        for (control, icon) in [(close, "ph_back"), (linkButton, "ph_link")] {
-            control.configuration?.image = ReferenceAppearance.icon(icon, size: 25, mirrored: icon == "ph_back")
+        field.clearButtonMode = .never
+        field.adjustsFontForContentSizeCategory = true
+        field.accessibilityLabel = panelText("Search")
+        field.textColor = ReferenceAppearance.text
+        field.backgroundColor = NativeStyle.color(0x221f2c)
+        field.layer.borderWidth = 0.75
+        field.layer.borderColor = UIColor.white.withAlphaComponent(0.13).cgColor
+        field.clipsToBounds = true
+        field.leftViewMode = .always
+        field.rightViewMode = .always
+        searchIcon.contentMode = .center
+        searchIcon.tintColor = UIColor.white.withAlphaComponent(0.59)
+        field.leftView = searchIcon
+        clear.configuration?.contentInsets = .zero
+        clear.configuration?.baseForegroundColor = ReferenceAppearance.secondary
+        field.rightView = clear
+        field.addAction(UIAction { [weak self] _ in self?.queryChanged() }, for: .editingChanged)
+        for control in [close, linkButton] {
+            control.configuration?.contentInsets = .zero
             control.configuration?.baseForegroundColor = ReferenceAppearance.text
             control.configuration?.background.backgroundColor = NativeStyle.color(0x221f2c)
             control.configuration?.background.strokeColor = UIColor.white.withAlphaComponent(0.14)
             control.configuration?.background.strokeWidth = 0.75
             control.configuration?.cornerStyle = .capsule
         }
+        titleLabel.text = panelText("Search")
+        titleLabel.textColor = ReferenceAppearance.text
+        titleLabel.accessibilityTraits = .header
+        quietEmpty.textAlignment = .center
+        quietEmpty.textColor = ReferenceAppearance.secondary
+        quietEmpty.numberOfLines = 0
+        quietEmpty.adjustsFontForContentSizeCategory = true
+        quietIcon.contentMode = .center
+        quietIcon.tintColor = UIColor.white.withAlphaComponent(0.16)
+        let compactEmpty = UIStackView(arrangedSubviews: [quietIcon, quietEmpty])
+        compactEmpty.axis = .vertical
+        compactEmpty.alignment = .center
+        compactEmpty.spacing = 12
+        compactEmpty.isUserInteractionEnabled = false
+        empty.isUserInteractionEnabled = false
+        empty.isHidden = true
+        quietEmpty.isHidden = true
+        quietIcon.isHidden = true
+        suggestions.select = { [weak self] text in
+            guard let self else { return }
+            self.field.resignFirstResponder()
+            sb_search_pick_text(text, 0)
+            self.refresh()
+        }
         let input = UIStackView(arrangedSubviews: [close, field, linkButton])
         input.spacing = 6
-        input.alignment = .center
+        input.alignment = .fill
+        applyFieldScale()
         results.backgroundColor = .clear
         results.contentInsetAdjustmentBehavior = .never
         results.keyboardDismissMode = .interactive
@@ -121,25 +169,40 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         results.delegate = self
         configureDataSource()
 
-        for child in [chrome.header, input, results, chrome.tabs, notice] {
+        for child in [results, titleLabel, empty, compactEmpty, chrome.header, input, suggestions, chrome.tabs, notice] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
         let safe = view.safeAreaLayoutGuide
         let inputWidth = input.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -24)
         inputWidth.priority = .defaultHigh
+        let height = input.heightAnchor.constraint(equalToConstant: max(44, 88 * unit))
+        inputHeight = height
+        let maxWidth = input.widthAnchor.constraint(lessThanOrEqualToConstant: 1100 * unit)
+        inputMaximum = maxWidth
+        let closeWidth = close.widthAnchor.constraint(equalTo: input.heightAnchor)
+        closeWidth.priority = .required - 1
+        let suggestionsFit = suggestions.heightAnchor.constraint(equalToConstant: 0)
+        suggestionsFit.priority = .defaultHigh
+        suggestionsHeight = suggestionsFit
+        let emptyWidth = empty.widthAnchor.constraint(equalTo: safe.widthAnchor, multiplier: 0.84)
+        emptyWidth.priority = .defaultHigh
         let resultsToTabs = results.bottomAnchor.constraint(equalTo: chrome.tabs.topAnchor, constant: -4)
         resultsToTabs.priority = .defaultHigh
         placement = [
             input.topAnchor.constraint(equalTo: chrome.header.bottomAnchor, constant: 8),
             results.topAnchor.constraint(equalTo: input.bottomAnchor, constant: 10),
             results.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor),
-            resultsToTabs
+            resultsToTabs,
+            suggestions.topAnchor.constraint(equalTo: input.bottomAnchor, constant: 7),
+            suggestions.bottomAnchor.constraint(lessThanOrEqualTo: results.bottomAnchor, constant: -2)
         ]
         compact = [
             input.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -10),
-            results.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
-            results.bottomAnchor.constraint(equalTo: input.topAnchor, constant: -8)
+            results.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 8),
+            results.bottomAnchor.constraint(equalTo: input.topAnchor, constant: -8),
+            suggestions.bottomAnchor.constraint(equalTo: input.topAnchor, constant: -8),
+            suggestions.topAnchor.constraint(greaterThanOrEqualTo: results.topAnchor)
         ]
         NSLayoutConstraint.activate(compact)
         let tabsWidth = chrome.tabs.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -24)
@@ -149,8 +212,21 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
             chrome.header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 8),
             chrome.header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
             input.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            input.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
-            inputWidth,
+            maxWidth, inputWidth, height,
+            titleLabel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+            titleLabel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+            titleLabel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
+            closeWidth,
+            linkButton.widthAnchor.constraint(equalTo: input.heightAnchor),
+            suggestions.leadingAnchor.constraint(equalTo: input.leadingAnchor),
+            suggestions.trailingAnchor.constraint(equalTo: input.trailingAnchor),
+            suggestionsFit,
+            empty.medallionCenterY.constraint(equalTo: results.centerYAnchor, constant: -24),
+            empty.centerXAnchor.constraint(equalTo: results.centerXAnchor),
+            empty.widthAnchor.constraint(lessThanOrEqualToConstant: 480), emptyWidth,
+            compactEmpty.centerYAnchor.constraint(equalTo: results.centerYAnchor),
+            compactEmpty.centerXAnchor.constraint(equalTo: results.centerXAnchor),
+            compactEmpty.widthAnchor.constraint(lessThanOrEqualTo: results.widthAnchor, multiplier: 0.82),
             results.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             results.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             chrome.tabs.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4),
@@ -169,6 +245,47 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         rightClick.buttonMaskRequired = .secondary
         rightClick.delegate = self
         results.addGestureRecognizer(rightClick)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let scale = ReferenceAppearance.pointsPerUnit(width: view.window?.bounds.width ?? view.bounds.width)
+        guard abs(unit - scale) > 0.005 else { return }
+        unit = scale
+        applyFieldScale()
+        empty.resize(unit: unit)
+        results.collectionViewLayout.invalidateLayout()
+        renderedRevision = nil
+    }
+
+    private func applyFieldScale() {
+        let height = max(44, 88 * unit)
+        inputHeight?.constant = height
+        inputMaximum?.constant = 1100 * unit
+        field.layer.cornerRadius = height / 2
+        field.font = ReferenceAppearance.font(30 * unit, weight: 500, textStyle: .body)
+        titleLabel.font = ReferenceAppearance.font(38 * unit, weight: 800, textStyle: .title2)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        quietEmpty.font = ReferenceAppearance.font(27 * unit, weight: 500, textStyle: .body)
+        quietIcon.image = ReferenceAppearance.icon("ph_search", size: 96 * unit)
+        searchIcon.image = ReferenceAppearance.icon("ph_search", size: 40 * unit)
+        searchIcon.frame.size = CGSize(width: 68 * unit, height: height)
+        clear.configuration?.image = ReferenceAppearance.icon("ph_x", size: 34 * unit)
+        clear.frame.size = CGSize(width: max(44, 72 * unit), height: height)
+        close.configuration?.image = ReferenceAppearance.icon("ph_back", size: 44 * unit, mirrored: true)
+        linkButton.configuration?.image = ReferenceAppearance.icon("ph_link", size: 44 * unit)
+    }
+
+    private func clearQuery() {
+        field.text = ""
+        field.becomeFirstResponder()
+        queryChanged()
+    }
+
+    private func queryChanged() {
+        guard field.markedTextRange == nil else { return }
+        sb_search_change(field.text ?? "")
+        refresh()
     }
 
     override func didReceiveMemoryWarning() {
@@ -199,6 +316,7 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
             NSLayoutConstraint.deactivate(wide ? placement : compact)
             wide = regular
             close.isHidden = wide
+            titleLabel.isHidden = wide
             NSLayoutConstraint.activate(wide ? placement : compact)
         }
         chrome.showSidebar(regular)
@@ -210,10 +328,11 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         if renderedRevision == nil || renderedRTL != rtl {
             view.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
             chrome.updateLabels()
-            field.searchTextField.accessibilityLabel = panelText("Search")
+            field.accessibilityLabel = panelText("Search")
+            titleLabel.text = panelText("Search")
         }
         // Leaving marked text alone keeps candidate selection and IME composition in UIKit.
-        if field.searchTextField.markedTextRange == nil, (field.text ?? "") != query {
+        if field.markedTextRange == nil, (field.text ?? "") != query {
             field.text = query
         }
         let placeholder = panelText(state.link_hint != 0 ? "Paste a link" : "Titles, people, genres")
@@ -224,17 +343,39 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
             if shouldFocus { field.becomeFirstResponder() }
         }
 
-        let editing = field.searchTextField.isFirstResponder
-        if editing != renderedEditing {
-            let border = editing ? NativeStyle.color(sb_library_accent()).withAlphaComponent(0.8)
-                : UIColor.white.withAlphaComponent(0.13)
-            field.searchTextField.layer.borderColor = border.cgColor
+        let editing = field.isFirstResponder
+        let nextAccent = sb_panel_accent()
+        let activeLink = state.link != 0 || state.link_hint != 0
+        let rightViewMode: UITextField.ViewMode = query.isEmpty ? .never : .always
+        if field.rightViewMode != rightViewMode { field.rightViewMode = rightViewMode }
+        if editing != renderedEditing || accent != nextAccent || linkActive != activeLink || renderedRevision == nil {
+            let border = editing ? ReferenceAppearance.tint(nextAccent, alpha: 0.8) : UIColor.white.withAlphaComponent(0.13)
+            field.layer.borderColor = border.cgColor
+            linkButton.configuration?.background.strokeColor = activeLink
+                ? ReferenceAppearance.tint(nextAccent, alpha: 0.8) : UIColor.white.withAlphaComponent(0.14)
+            linkButton.configuration?.baseForegroundColor = activeLink ? NativeStyle.color(nextAccent) : ReferenceAppearance.text
         }
-        guard renderedRevision != state.revision || renderedEditing != editing || renderedRTL != rtl || needsArtwork else { return }
+        let changedAccent = accent != nextAccent
+        let changedMode = renderWide != wide
+        let updateStyle = renderedRevision == nil || changedAccent || changedMode || renderedRTL != rtl
+        accent = nextAccent
+        if changedAccent { view.tintColor = NativeStyle.color(nextAccent) }
+        linkActive = activeLink
+        guard renderedRevision != state.revision || renderedEditing != editing || updateStyle || needsArtwork else { return }
+        renderWide = wide
+        let words: [String]
+        if editing && !query.isEmpty && state.link == 0 {
+            words = (0..<state.suggestions).map { panelString(sb_search_suggestion($0)) }.filter { !$0.isEmpty }
+        } else {
+            words = []
+        }
+        suggestionsHeight?.constant = suggestions.show(words, compact: !wide, unit: unit)
         renderedRevision = state.revision
         renderedEditing = editing
         renderedRTL = rtl
         var snapshot = NSDiffableDataSourceSnapshot<SearchSection, SearchRow>()
+        var emptyTitle: String?
+        var emptyMessage: String?
         sectionNames.removeAll(keepingCapacity: true)
         if state.link != 0 {
             var title = [CChar](repeating: 0, count: 200)
@@ -247,53 +388,51 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         } else if query.isEmpty {
             let recent = (0..<Int(state.recent)).compactMap { row -> SearchRow? in
                 let term = panelString(sb_search_recent(Int32(row)))
-                return term.isEmpty ? nil : .term(term, row, true)
+                return term.isEmpty ? nil : .recent(term, row)
             }
             if !recent.isEmpty {
                 snapshot.appendSections([.recent])
                 snapshot.appendItems(recent)
                 sectionNames[.recent] = panelText("Recent")
             } else {
-                snapshot.appendSections([.status])
-                snapshot.appendItems([.information(panelText("Search"), panelText("Films, series and people, from your addons."), "magnifyingglass")])
+                emptyTitle = panelText("Search")
+                emptyMessage = panelText("Films, series and people, from your addons.")
             }
         } else {
-            if editing && state.suggestions > 0 {
-                let suggestions = (0..<Int(state.suggestions)).compactMap { row -> SearchRow? in
-                    let term = panelString(sb_search_suggestion(Int32(row)))
-                    return term.isEmpty ? nil : .term(term, row, false)
-                }
-                if !suggestions.isEmpty {
-                    snapshot.appendSections([.suggestions])
-                    snapshot.appendItems(suggestions)
-                }
-            }
             appendCatalogs(to: &snapshot)
-            if state.pending != 0 || !snapshot.sectionIdentifiers.contains(where: {
-                if case .catalog = $0 { return true }
-                return false
-            }) {
+            if state.pending != 0 {
                 snapshot.appendSections([.status])
-                let pending = state.pending != 0
-                snapshot.appendItems([.information(panelText(pending ? "Searching…" : "None found"), "",
-                                                    pending ? "hourglass" : "magnifyingglass")])
+                snapshot.appendItems([.waiting])
+            } else if snapshot.sectionIdentifiers.isEmpty {
+                emptyTitle = panelText("None found")
             }
+        }
+        let showsEmpty = emptyTitle != nil
+        empty.isHidden = !wide || !showsEmpty
+        quietIcon.isHidden = wide || !showsEmpty || !query.isEmpty
+        quietEmpty.isHidden = wide || !showsEmpty
+        quietEmpty.text = emptyMessage ?? emptyTitle
+        if let emptyTitle, wide {
+            empty.configure(icon: "ph_search", title: emptyTitle, message: emptyMessage, accent: accent, unit: unit)
         }
         let count = snapshot.sectionIdentifiers.filter {
             if case .catalog = $0 { return true }
             return false
         }.count
-        let resetLayout = (catalogCount > 1) != (count > 1)
+        let old = data.snapshot()
+        let resetLayout = changedMode || (catalogCount > 1) != (count > 1) || old.sectionIdentifiers != snapshot.sectionIdentifiers
         catalogCount = count
-        if needsArtwork {
-            let shown = Set(data.snapshot().itemIdentifiers)
+        if needsArtwork || updateStyle {
+            let shown = Set(old.itemIdentifiers)
             snapshot.reloadItems(snapshot.itemIdentifiers.filter { shown.contains($0) })
             needsArtwork = false
         }
         let queryChanged = previousQuery != query
         previousQuery = query
         layoutSections = snapshot.sectionIdentifiers
-        data.apply(snapshot, animatingDifferences: false)
+        if old.sectionIdentifiers != snapshot.sectionIdentifiers || old.itemIdentifiers != snapshot.itemIdentifiers || updateStyle || !snapshot.reloadedItemIdentifiers.isEmpty {
+            data.apply(snapshot, animatingDifferences: false)
+        }
         if resetLayout { results.collectionViewLayout.invalidateLayout() }
         if queryChanged { results.setContentOffset(.zero, animated: false) }
     }
@@ -316,44 +455,30 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
     }
 
     private func configureDataSource() {
-        let action = UICollectionView.CellRegistration<UICollectionViewListCell, SearchRow> { [weak self] cell, _, row in
-            var content = UIListContentConfiguration.subtitleCell()
-            cell.accessibilityTraits = .button
-            switch row {
-            case let .term(term, _, recent):
-                content.text = term
-                content.image = ReferenceAppearance.icon("ph_search", size: 20) ?? UIImage(systemName: "magnifyingglass")
-                cell.accessories = []
-                if recent {
-                    let remove = panelButton("xmark", label: panelText("Delete")) { [weak self] in
-                        sb_search_remove_recent(term)
-                        self?.refresh()
-                    }
-                    remove.configuration?.image = ReferenceAppearance.icon("ph_x", size: 18)
-                    remove.configuration?.baseForegroundColor = ReferenceAppearance.secondary
-                    cell.accessories = [.customView(configuration: .init(customView: remove, placement: .trailing()))]
-                }
-            case let .link(title, host):
-                content.text = title
-                content.secondaryText = host.isEmpty ? panelText("Play link") : "\(panelText("Play link")) · \(host)"
-                content.image = ReferenceAppearance.icon("p_play", size: 27) ?? UIImage(systemName: "play.circle.fill")
-                cell.accessories = [.disclosureIndicator()]
-            case let .information(title, detail, symbol):
-                content.text = title
-                content.secondaryText = detail
-                content.image = UIImage(systemName: symbol)
-                cell.accessories = []
-                cell.accessibilityTraits = .staticText
-            case .poster:
-                break
-            }
+        let recent = UICollectionView.CellRegistration<UICollectionViewListCell, SearchRow> { [weak self] cell, _, row in
+            guard let self, case let .recent(term, _) = row else { return }
+            var content = UIListContentConfiguration.cell()
+            content.text = term
+            content.image = ReferenceAppearance.icon("ph_search", size: 36 * self.unit)
             content.textProperties.numberOfLines = 0
-            content.secondaryTextProperties.numberOfLines = 0
-            content.textProperties.font = ReferenceAppearance.font(16, weight: 600, textStyle: .body)
-            content.secondaryTextProperties.font = ReferenceAppearance.font(13, weight: 500, textStyle: .footnote)
+            content.textProperties.font = ReferenceAppearance.font(28 * self.unit, weight: 500, textStyle: .body)
             content.imageProperties.tintColor = ReferenceAppearance.secondary
             cell.contentConfiguration = content
+            cell.backgroundConfiguration = .clear()
+            cell.accessibilityTraits = .button
+            let remove = panelButton("xmark", label: panelText("Delete")) { [weak self] in
+                sb_search_remove_recent(term)
+                self?.refresh()
+            }
+            remove.configuration?.image = ReferenceAppearance.icon("ph_x", size: 32 * self.unit)
+            remove.configuration?.baseForegroundColor = ReferenceAppearance.secondary
+            cell.accessories = [.customView(configuration: .init(customView: remove, placement: .trailing()))]
         }
+        let link = UICollectionView.CellRegistration<SearchLinkCell, SearchRow> { [weak self] cell, _, row in
+            guard let self, case let .link(title, host) = row else { return }
+            cell.render(title: title, host: host, unit: self.unit, accent: self.accent)
+        }
+        let waiting = UICollectionView.CellRegistration<SearchWaitingCell, SearchRow> { _, _, _ in }
         let poster = UICollectionView.CellRegistration<PosterCell, SearchPoster> { [weak self] cell, _, item in
             self?.configure(cell, poster: item)
         }
@@ -361,14 +486,19 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
                          withReuseIdentifier: SearchSectionHeader.identifier)
         data = UICollectionViewDiffableDataSource<SearchSection, SearchRow>(collectionView: results) {
             collection, index, row in
-            if case let .poster(item) = row { return collection.dequeueConfiguredReusableCell(using: poster, for: index, item: item) }
-            return collection.dequeueConfiguredReusableCell(using: action, for: index, item: row)
+            switch row {
+            case let .poster(item): return collection.dequeueConfiguredReusableCell(using: poster, for: index, item: item)
+            case .recent: return collection.dequeueConfiguredReusableCell(using: recent, for: index, item: row)
+            case .link: return collection.dequeueConfiguredReusableCell(using: link, for: index, item: row)
+            case .waiting: return collection.dequeueConfiguredReusableCell(using: waiting, for: index, item: row)
+            }
         }
         data.supplementaryViewProvider = { [weak self] collection, kind, index in
             guard let self, let section = self.section(at: index.section) else { return nil }
             let header = collection.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: SearchSectionHeader.identifier,
                                                                      for: index) as! SearchSectionHeader
             header.title.text = self.sectionNames[section]
+            header.title.font = ReferenceAppearance.font(36 * self.unit, weight: 800, textStyle: .title2)
             let identifier = UIAction.Identifier("clear-recents")
             header.action.removeAction(identifiedBy: identifier, for: .touchUpInside)
             header.action.isHidden = section != .recent
@@ -407,12 +537,22 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         UICollectionViewCompositionalLayout { [weak self] index, environment in
             guard let self, let section = self.section(at: index) else { return nil }
             if case .catalog = section { return self.posterSection(environment) }
-            var configuration = UICollectionLayoutListConfiguration(appearance: .insetGrouped)
+            if section == .status {
+                let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(72))
+                let item = NSCollectionLayoutItem(layoutSize: size)
+                let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [item])
+                let section = NSCollectionLayoutSection(group: group)
+                let width = environment.container.effectiveContentSize.width
+                let margin = max(16, (width - 1100 * self.unit) / 2)
+                section.contentInsets = .init(top: 8, leading: margin, bottom: 12, trailing: margin)
+                return section
+            }
+            var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
             configuration.backgroundColor = .clear
             if section == .recent {
                 configuration.headerMode = .supplementary
                 configuration.trailingSwipeActionsConfigurationProvider = { [weak self] path in
-                    guard let self, case let .term(term, _, true) = self.data.itemIdentifier(for: path) else { return nil }
+                    guard let self, case let .recent(term, _) = self.data.itemIdentifier(for: path) else { return nil }
                     let action = UIContextualAction(style: .destructive, title: panelText("Delete")) { [weak self] _, _, complete in
                         sb_search_remove_recent(term)
                         complete(true)
@@ -421,13 +561,17 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
                     return UISwipeActionsConfiguration(actions: [action])
                 }
             }
-            return NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
+            let layout = NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
+            let width = environment.container.effectiveContentSize.width
+            let margin = max(16, (width - 1100 * self.unit) / 2)
+            layout.contentInsets = .init(top: 3, leading: margin, bottom: 12, trailing: margin)
+            return layout
         }
     }
 
     private func posterSection(_ environment: NSCollectionLayoutEnvironment) -> NSCollectionLayoutSection {
         let width = environment.container.effectiveContentSize.width
-        let useShelf = width >= 600 && catalogCount > 1
+        let useShelf = wide && catalogCount > 1
         let side = min(148, width * 0.34)
         let section: NSCollectionLayoutSection
         if useShelf {
@@ -458,22 +602,16 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         return section
     }
 
-    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
-        guard searchBar.searchTextField.markedTextRange == nil else { return }
-        sb_search_change(searchText)
-        refresh()
-    }
-
-    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
-        sb_search_change(searchBar.text ?? "")
-        searchBar.resignFirstResponder()
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        sb_search_change(textField.text ?? "")
+        textField.resignFirstResponder()
         sb_search_submit()
         refresh()
+        return true
     }
 
-    func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) { refresh() }
-    func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
-        // A canceled composition can finish after the controller has left its route.
+    func textFieldDidBeginEditing(_ textField: UITextField) { refresh() }
+    func textFieldDidEndEditing(_ textField: UITextField) {
         if sb_search_active() != 0 { refresh() }
     }
 
@@ -483,16 +621,16 @@ private final class SearchViewController: UIViewController, UISearchBarDelegate,
         collectionView.deselectItem(at: index, animated: false)
         guard let item = data.itemIdentifier(for: index) else { return }
         switch item {
-        case let .term(text, _, recent):
+        case let .recent(text, _):
             field.resignFirstResponder()
-            sb_search_pick_text(text, recent ? 1 : 0)
+            sb_search_pick_text(text, 1)
             refresh()
         case let .poster(poster):
             _ = open(poster, menu: false, cell: collectionView.cellForItem(at: index))
         case .link:
             field.resignFirstResponder()
             sb_search_submit()
-        case .information:
+        case .waiting:
             break
         }
     }

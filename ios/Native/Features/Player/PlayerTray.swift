@@ -376,22 +376,7 @@ struct PlayerTray: View {
                 LazyVStack(spacing: 5) {
                     ForEach(0..<max(0, grid.count), id: \.self) { index in
                         let channel = sb_live_channel(grid.revision, 1, index)
-                        HStack(spacing: 6) {
-                            NativeThumbnail(url: panelString(channel.artwork), artwork: model.artwork, width: 42, height: 31, fill: false)
-                            line(panelString(channel.name), detail: panelString(channel.catalog), selected: channel.playing != 0, pending: channel.tuning != 0) {
-                                sb_live_action(grid.revision, 1, Int32(SB_LIVE_WATCH), index, 0, 0, 0, 0)
-                                model.refresh(force: true)
-                            }
-                            .contextMenu {
-                                Button(panelText(channel.favorite != 0 ? "Remove from favorites" : "Add to favorites")) {
-                                    sb_live_action(grid.revision, 1, Int32(SB_LIVE_FAVORITE), index, 0, 0, 0, 0)
-                                    model.refresh(force: true)
-                                }
-                                Button(panelText("More")) {
-                                    sb_live_action(grid.revision, 1, Int32(SB_LIVE_MENU), index, 0, 0, 0, 0)
-                                }
-                            }
-                        }
+                        channelRow(channel, revision: grid.revision, index: index)
                         .onAppear {
                             var visible = index
                             sb_live_probe(grid.revision, 1, &visible, 1)
@@ -400,6 +385,63 @@ struct PlayerTray: View {
                 }
             }.id(grid.tab)
         }
+    }
+
+    private func channelRow(_ channel: SBChannelTile, revision: UInt32, index: Int32) -> some View {
+        let playing = channel.playing != 0
+        let tuning = channel.tuning != 0
+        let favorite = channel.favorite != 0
+        let label = panelText(favorite ? "Remove from favorites" : "Add to favorites")
+        let detail: String
+        if tuning { detail = panelText("Tuning in…") }
+        else if playing { detail = panelText("Now playing") }
+        else if channel.reach < 0 { detail = panelText("Off air") }
+        else { detail = panelString(channel.catalog) }
+
+        return HStack(spacing: 9) {
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(uiColor: NativeStyle.color(0x2a243e)),
+                                        Color(uiColor: NativeStyle.color(0x100e18))],
+                               startPoint: .top, endPoint: .bottom)
+                NativeThumbnail(url: panelString(channel.artwork), artwork: model.artwork, width: 53, height: 26, fill: false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if playing || channel.reach > 0 {
+                    Circle().fill(Color(uiColor: NativeStyle.color(0xef3b3b))).frame(width: 5, height: 5).padding(5)
+                } else if channel.reach < 0 {
+                    Image(systemName: "antenna.radiowaves.left.and.right.slash").font(.system(size: 8))
+                        .foregroundStyle(.white.opacity(0.62)).padding(4)
+                }
+            }
+            .frame(width: 76, height: 43)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .accessibilityHidden(true)
+            line(panelString(channel.name), detail: detail, selected: playing, pending: tuning) {
+                sb_live_action(revision, 1, Int32(SB_LIVE_WATCH), index, 0, 0, 0, 0)
+                model.refresh(force: true)
+            }
+            .contextMenu {
+                Button(label) { changeChannelFavorite(revision: revision, index: index) }
+                Button(panelText("More")) { sb_live_action(revision, 1, Int32(SB_LIVE_MENU), index, 0, 0, 0, 0) }
+            }
+            Button { changeChannelFavorite(revision: revision, index: index) } label: {
+                Group {
+                    if let image = ReferenceAppearance.icon("star", size: 18) { Image(uiImage: image).renderingMode(.template) }
+                    else { Image(systemName: "star.fill").font(.footnote) }
+                }
+                .foregroundStyle(favorite ? Color(uiColor: NativeStyle.color(0xf5c518)) : .white.opacity(0.61))
+                .frame(width: 35, height: 35)
+                .background(favorite ? Color.yellow.opacity(0.17) : Color.white.opacity(0.07), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+        }
+    }
+
+    private func changeChannelFavorite(revision: UInt32, index: Int32) {
+        sb_live_action(revision, 1, Int32(SB_LIVE_FAVORITE), index, 0, 0, 0, 0)
+        model.refresh(force: true)
     }
 
     private func chip(_ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
