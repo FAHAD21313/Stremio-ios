@@ -429,7 +429,7 @@ private final class DownloadsViewController: UIViewController, UICollectionViewD
 
     private func updateColumnsLayout() {
         // The reference uses two columns only when each card has at least 550 layout units.
-        let minimumWidth: Int32 = 1180
+        let minimumWidth: Float = 1180
         let columns = wide && sb_panel_layout_width() >= minimumWidth
         columnsLayout.update(unit: unit, contentSizeCategory: traitCollection.preferredContentSizeCategory,
                              lengths: cardLengths)
